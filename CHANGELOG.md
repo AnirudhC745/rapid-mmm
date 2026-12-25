@@ -12,6 +12,18 @@ have the details. All data in the repo is synthetic.
 > release, now v0.11, and "v0.9.1" items other than the CI fix moved to
 > v0.10.0.
 
+## [0.13.0] - Unreleased
+
+### Fixed
+
+- **`rapid-mmm doctor` gives each engine one fix.** Its Engines section
+  named a pip or uv command where "Engines, in short" named
+  `rapid-mmm setup <engine>`, so it wasn't clear which to run. Both now
+  name setup. For Robyn that is the only command, since setup says how to
+  add the R part. An engine that setup put in its own environment no longer
+  reads "not installed" in the Engines section
+  ([issue 107](https://github.com/dataloton/rapid-mmm/issues/107)).
+
 ## [Unreleased]
 
 ### Added

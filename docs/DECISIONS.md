@@ -1337,7 +1337,8 @@ the slide order follow [design/report_reference.html](design/report_reference.ht
 - **Why:** on Windows an install over a running rapid-mmm can leave it without its packages, and a plain retry can report success ([measured](learnings/tooling.md#an-installed-package-can-still-fail-to-import)). PyMC-Marketing and Meridian can't share an environment anyway.
 - **Rejected:** adding the extra to the running install (`uv tool install`), for that reason; installing R's Robyn package, which stays with the user; repairing or deleting an environment setup didn't make; reinstalling a working environment to match the version, which setup reports with the update command instead.
 - **Not yet true:** Meridian's setup hasn't been run for real (this laptop's CPU lacks AVX2), nor any engine's on macOS or Linux.
-- **Where:** `cli/engine_setup.py`, `cli/doctor.engine_check`, [commands.md](commands.md#setup).
+- **One way to add an engine (2026-12-25, for 0.13, [issue 107](https://github.com/dataloton/rapid-mmm/issues/107)):** everything doctor says about adding an engine names `rapid-mmm setup <engine>`, and nothing else. For Robyn that covers R too, since setup says how to add R's part when it finishes. Two exceptions: a source checkout, where setup refuses to run, gets the install command; an engine installed beside rapid-mmm that doesn't import gets its reinstall command. The wizard's install step should read `doctor.engine_gaps`, not write its own.
+- **Where:** `cli/engine_setup.py`, `cli/doctor.engine_check`, `cli/doctor.engine_gaps`, [commands.md](commands.md#setup).
 
 ### Three design notes: what is settled (2026-12-23)
 - **The prior predictive check** ships as a trial shown nowhere until the PyMC-Marketing priors are fixed ([design](design/prior_predictive_check.md); the rule and its result are in the next entry).

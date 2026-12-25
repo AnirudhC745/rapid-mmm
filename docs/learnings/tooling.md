@@ -1402,6 +1402,26 @@ a space in its name, a wheel built from the branch):
 - PyMC-Marketing 1.6.1 imports beside ArviZ 1.4.0; 1.6.0 doesn't. The
   pins stay: `pymc` allows 1.5 and later.
 
+## One fix per engine, from one function
+
+*2026-12-25, v0.13
+([issue 107](https://github.com/dataloton/rapid-mmm/issues/107)).* On a
+clean install of 0.12.2, doctor's Engines section said to add Robyn with
+`uv pip install … "rapid-mmm[robyn]"`, and "Engines, in short" said
+`rapid-mmm setup robyn`. The summary came later and worked out its own
+fix, while the section above kept the extra's install command. All four
+engines were affected.
+
+- `doctor.engine_gaps` now works out what each engine lacks and its fix,
+  and both places print that. A new place (the wizard) should read it too.
+- No test saw it because the tests run from a source checkout. setup
+  refuses to run there, so doctor names the install command in both places
+  and they agree. A test of what a user reads has to pretend to be an
+  installed copy (`engine_setup.source_checkout` returning None).
+- The test takes every command out of both texts and compares the sets, for
+  each engine, state and R setup, so an extra command fails it as well as a
+  different one.
+
 ## An upstream release breaks a released extra
 
 ArviZ 1.4.0 came out on 2026-12-21. A fresh install of the released

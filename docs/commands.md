@@ -97,11 +97,13 @@ Read-only. It reports, each with the exact command for any gap:
   note, not a fault: reading results needs less;
 - where the `rapid-mmm` command is, and whether typing `rapid-mmm` finds
   it (PATH);
-- each engine and extra as **ready**, **not installed** (with the install
-  command for this installation) or **can't run here**, with the reason
+- each engine as **ready**, **not installed** (add it with
+  `rapid-mmm setup <engine>`) or one that can't run here, with the reason
   and the way round it: an engine whose packages don't install on this
   Python, or Meridian on a CPU without AVX2;
-- R for Robyn: where `Rscript` is and Robyn's version, or what to install;
+- R for Robyn: where `Rscript` is and Robyn's version, or what is missing;
+- each other extra as **ready** or **not installed**, with the install
+  command for this installation;
 - where the models come from (`MMM_MODELS`, `MMM_DATA_DIR` or the bundled
   sample) and whether they load;
 - which AI apps (Claude Desktop, Claude Code, Cursor, Antigravity) have
@@ -121,9 +123,13 @@ Engines, in short
   Not installed: PyMC-Marketing, Google Meridian, Robyn
     PyMC-Marketing: not installed. Fix: rapid-mmm setup pymc
     Google Meridian: needs AVX2, or use the Colab notebook. How: https://github.com/dataloton/rapid-mmm/blob/main/docs/engines.md#if-this-computer-lacks-avx2
-    Robyn: its Python package isn't installed; R not found. Fix: rapid-mmm setup robyn; install R
+    Robyn: its Python package isn't installed; R not found. Fix: rapid-mmm setup robyn
   Warning: 1 engine is ready. With fewer than two, agreement isn't checked and no grade goes above Unclear. Add PyMC-Marketing: rapid-mmm setup pymc
 ```
+
+Each engine's fix is the same here as in its own lines further up. For
+Robyn, `rapid-mmm setup robyn` adds the Python side, then says how to add
+R or its Robyn package if either is missing.
 
 An engine that `rapid-mmm setup` put in its own environment in the
 current folder counts as ready, with that environment's name beside it.

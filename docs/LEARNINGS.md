@@ -378,6 +378,7 @@ diagnosis, fixes, evidence) are entries in the knowledge base,
 - 2026-12-25 · v0.12.2 · Before the notes say "up to version X this failed", read version X's own code: two pages said `target_accept` stopped a Meridian fit up to 0.12.1.post1, which had no such setting and ignored it. [→](learnings/tooling.md#read-the-published-code-before-saying-what-it-did)
 - 2026-12-24 · v0.12.2 · Each release has one focus plus the top one or two bugs from the GitHub issue list; only a false figure or claim in client output skips the queue, as a `.postN`, or as the last pull request of a release that ships within 7 days. Every known bug gets an issue with `bug` and one `severity:` label. [→](DECISIONS.md#how-releases-work)
 - 2026-12-24 · v0.12.3 · When a command's work moves into a function a page also calls, the function must refuse what the command's own questions ruled out (`init.create` with no date would have written configs with `null`), and a step that can fail after files are written stays a separate call, so the caller can still say what was made. [→](learnings/tooling.md#a-command-split-for-a-second-caller)
+- 2026-12-25 · v0.13 · Two places that name a fix read it from one function: doctor's Engines section said `uv pip install …[robyn]` and its summary `rapid-mmm setup robyn`. Compare them on the installed form too: tests run from a checkout, where setup isn't offered, so both sections said pip and agreed. [→](learnings/tooling.md#one-fix-per-engine-from-one-function)
 
 ## Data diagnosis
 

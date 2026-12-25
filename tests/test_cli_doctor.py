@@ -9,6 +9,7 @@ message, and the exit status is 1.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -411,8 +412,8 @@ def test_doctor_ends_with_what_is_ready_and_what_is_not(capsys, monkeypatch, tmp
     assert got[0] == "Ready: hb, PyMC-Marketing"
     assert got[1] == "Not installed: Google Meridian, Robyn"
     assert got[2] == f"Google Meridian: needs AVX2, or use the Colab notebook. How: {errors.AVX2_DOCS}"
-    assert got[3] == ("Robyn: its Python package isn't installed; R not found. Fix: rapid-mmm setup robyn; "
-                      "install R")
+    # setup says how to add R once the Python side is in, so R isn't a second fix here.
+    assert got[3] == "Robyn: its Python package isn't installed; R not found. Fix: rapid-mmm setup robyn"
     assert not [line for line in got if line.startswith("Warning")]
 
 
@@ -495,6 +496,85 @@ def test_a_checkout_names_pip_not_setup(capsys, monkeypatch, tmp_path):
                   unavailable={"meridian": "doesn't run on this Python"})
     line = next(line for line in got if line.startswith("Google Meridian: doesn't run on Python"))
     assert line.endswith("Fix: " + errors.other_python_steps("meridian", "3.13").rstrip("."))
+
+
+# One fix per engine, the same in the Engines section and in the summary.
+
+OTHER_PYTHON = ("What happened: the engine isn't installed.\nWhy: its packages install only on Python 3.13.\n"
+                "What to do: uv tool install --python 3.13 \"rapid-mmm[ENGINE]\"")
+NO_ROBYN = {"rscript": "Rscript", "robyn": None, "fix": 'in R, run: install.packages("Robyn")'}
+NO_R = {"rscript": None, "fix": 'install R from its site, then in R run: install.packages("Robyn")'}
+R_READY = {"rscript": "Rscript", "robyn": "3.12.1"}
+A_COMMAND = re.compile(r"rapid-mmm setup \w+|(?:pip|uv tool|pipx) install[^;\n]*|install\.packages\(\S+\)")
+
+
+def both_places(capsys, monkeypatch, tmp_path, engine, **state) -> tuple[list[str], str]:
+    """(the engine's lines in the Engines section, its line in the summary or "")."""
+    # Loading the sample's models takes most of a second and says nothing about engines.
+    monkeypatch.setattr(doctor, "_models", lambda: {"source": "the bundled sample", "where": "x", "names": ["m"]})
+    short = summary(capsys, monkeypatch, tmp_path, **state)
+    text = doctor.render(doctor.gather())[0]
+    section = text.split("\nEngines (each fits", 1)[1].split("\n\nOther extras", 1)[0].splitlines()[1:]
+    lines, mine = [], False
+    for line in section:
+        if not line.startswith(" " * 9):               # a row; its details are indented further
+            mine = f"[{engine}]" in line or (engine == "robyn" and "R for Robyn" in line)
+        if mine:
+            lines.append(line.strip())
+    assert lines
+    return lines, next((line for line in short if line.startswith(f"{doctor.SHORT_NAMES[engine]}: ")), "")
+
+
+def commands_in(text: str) -> set[str]:
+    return {found.strip().rstrip(".") for found in A_COMMAND.findall(text)}
+
+
+@pytest.mark.parametrize("from_checkout", [False, True], ids=["installed", "checkout"])
+@pytest.mark.parametrize("r", [NO_ROBYN, NO_R, R_READY], ids=["no-robyn", "no-r", "r-ready"])
+@pytest.mark.parametrize("state", ["missing", "other-python", "broken"])
+@pytest.mark.parametrize("engine", doctor.ENGINES)
+def test_each_engine_has_the_same_fix_in_both_places(capsys, monkeypatch, tmp_path, engine, state, r, from_checkout):
+    monkeypatch.setattr(doctor, "IMPORTS", doctor.ENGINE_IMPORTS)
+    monkeypatch.setattr(doctor, "_import_error", lambda module, timeout: "ImportError: x")
+    lines, short = both_places(
+        capsys, monkeypatch, tmp_path, engine, checkout=tmp_path if from_checkout else None, r=r,
+        installed=[engine] if state == "broken" else [],
+        unavailable={engine: OTHER_PYTHON.replace("ENGINE", engine)} if state == "other-python" else None)
+    assert commands_in(short), short
+    assert commands_in("\n".join(lines)) == commands_in(short)
+    if state != "broken" and not from_checkout:        # one command, whatever else is missing
+        assert short.endswith(f". Fix: rapid-mmm setup {engine}")
+
+
+@pytest.mark.parametrize("r", [NO_ROBYN, NO_R], ids=["no-robyn", "no-r"])
+def test_with_robyns_python_side_there_the_fix_is_rs_in_both_places(capsys, monkeypatch, tmp_path, r):
+    lines, short = both_places(capsys, monkeypatch, tmp_path, "robyn", installed=["robyn"], r=r)
+    assert r["fix"] in lines and short.endswith(f". Fix: {r['fix']}")
+    assert "rapid-mmm setup" not in "\n".join(lines)
+
+
+def test_an_engine_without_avx2_has_the_same_way_round_and_no_command(capsys, monkeypatch, tmp_path):
+    lines, short = both_places(capsys, monkeypatch, tmp_path, "meridian", unavailable=NO_AVX2)
+    assert short.endswith(errors.AVX2_DOCS) and any(line.endswith(f"How: {errors.AVX2_DOCS}.") for line in lines)
+    assert not commands_in("\n".join([short, *lines]))
+
+
+@pytest.mark.parametrize("state", ["ready", "broken", "unchecked"])
+@pytest.mark.parametrize("engine", doctor.ENGINES)
+def test_an_engine_in_setups_environment_reads_the_same_in_both_places(capsys, monkeypatch, tmp_path, engine, state):
+    from rapid_mmm.cli import engine_setup
+    env = tmp_path / f".venv-{engine}"
+    python = engine_setup.env_python(env)
+    python.parent.mkdir(parents=True)
+    python.write_text("", encoding="utf-8")
+    (env / engine_setup.MARKER).write_text(f'{{"engine": "{engine}"}}', encoding="utf-8")
+    monkeypatch.setattr(engine_setup, "check", lambda p, e: {"state": state})
+    lines, short = both_places(capsys, monkeypatch, tmp_path, engine, r=R_READY)
+    assert f".venv-{engine}" in lines[0]
+    if state == "ready":
+        assert short == "" and lines[0].startswith("ok ") and not commands_in("\n".join(lines))
+    else:
+        assert commands_in("\n".join(lines)) == commands_in(short) == {f"rapid-mmm setup {engine}"}
 
 
 def test_start_counts_an_engine_in_setups_environment():

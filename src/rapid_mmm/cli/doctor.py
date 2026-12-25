@@ -21,6 +21,7 @@ It reports, each with the exact command for any gap:
 - last, the engines in short: "Ready: …" and "Not installed: …", each with
   its reason and fix, and a warning when fewer than two are ready. An
   engine in an environment `rapid-mmm setup` made in this folder counts.
+  An engine's fix is the same here as in its own lines (`engine_gaps`).
 
 A gap never stops it. The exit status is 1 only when the core can't work:
 an unsupported Python, models that don't load, or a user folder that can't
@@ -489,47 +490,65 @@ SHORT_NAMES = {**ENGINE_NAMES, "hb": "hb"}
 SUMMARY_ORDER = ("hb", "pymc", "meridian", "robyn")
 
 
+def engine_gaps(facts: dict) -> dict[str, dict]:
+    """What each engine lacks and the one way to fix it, for every place that
+    says so: {engine: {"why": [...], "fix": what to do about its Python side
+    or None, "r_fix": what to do in R or None}}. Nothing in "why" means it
+    can fit. An engine without AVX2 has a "why" and no fix.
+
+    The way to add an engine is `rapid-mmm setup`, which also says how to add
+    R's part of Robyn, so that isn't repeated beside it."""
+    from . import engine_setup
+    # setup refuses to run from a source checkout: name the install command there.
+    checkout = engine_setup.source_checkout() is not None
+    own, r = facts.get("own") or {}, facts.get("r")
+    out = {}
+    for e in (e for e in facts["extras"] if e["engine"]):
+        engine, state, there = e["extra"], e["state"], own.get(e["extra"])
+        add = errors.install_command(engine) if checkout else f"rapid-mmm setup {engine}"
+        why, fix, r_fix = [], None, None
+        if state == "ready" or (there and there["state"] == "ready"):
+            pass
+        elif state == "unavailable" and engine in errors.CPU_NEEDS_AVX2 and "AVX2" in e["reason"]:
+            why.append("needs AVX2, or use the Colab notebook")
+        elif there:
+            why.append(f"in {there['env']}, but " + ("it couldn't be checked" if there["state"] == "unchecked"
+                                                     else "it doesn't import"))
+            fix = add
+        elif state in ("broken", "unchecked"):
+            why.append("installed, but " + ("it couldn't be checked" if state == "unchecked"
+                                            else "it doesn't import"))
+            fix = e["fix"]
+        elif state == "unavailable":                   # setup makes an environment with a Python it runs on
+            why.append(f"doesn't run on Python {facts['python']['version']}")
+            fix = errors.other_python_steps(engine, "3.13").rstrip(".") if checkout else add
+        else:
+            why.append("its Python package isn't installed" if engine == "robyn" else "not installed")
+            fix = add
+        if engine == "robyn" and r is not None and not r.get("robyn"):
+            why.append("R has no Robyn package" if r.get("rscript") else "R not found")
+            if checkout or fix != add:
+                r_fix = r.get("fix") or f"install R from {R_DOWNLOAD}"
+        out[engine] = {"why": why, "fix": fix, "r_fix": r_fix}
+    return out
+
+
 def engine_summary(facts: dict) -> tuple[dict[str, str], dict[str, str]]:
     """({engine: its name} for those that can fit, {engine: why not and the
     fix} for the rest). An engine counts when it imports here or in an
     environment setup made in this folder; Robyn also needs R's Robyn."""
-    from . import engine_setup
-    # setup refuses to run from a source checkout: name the install command there.
-    checkout = engine_setup.source_checkout() is not None
-    rows = {e["extra"]: e for e in facts["extras"] if e["engine"]}
-    own, r = facts.get("own") or {}, facts.get("r") or {}
+    states = {e["extra"]: e["state"] for e in facts["extras"]}
+    own, found = facts.get("own") or {}, engine_gaps(facts)
     ready, gaps = {}, {}
     for engine in SUMMARY_ORDER:
-        e, there = rows[engine], own.get(engine)
-        name, why, fixes = SHORT_NAMES[engine], [], []
-        add = errors.install_command(engine) if checkout else f"rapid-mmm setup {engine}"
-        if e["state"] != "ready" and (there or {}).get("state") == "ready":
-            name += f" (in {there['env']})"
-        elif e["state"] != "ready":
-            if e["state"] == "unavailable" and engine in errors.CPU_NEEDS_AVX2 and "AVX2" in e["reason"]:
-                gaps[engine] = f"needs AVX2, or use the Colab notebook. How: {errors.AVX2_DOCS}"
-                continue
-            if there:
-                why.append(f"in {there['env']}, but " + ("it couldn't be checked" if there["state"] == "unchecked"
-                                                         else "it doesn't import"))
-                fixes.append(add)
-            elif e["state"] in ("broken", "unchecked"):
-                why.append("installed, but " + ("it couldn't be checked" if e["state"] == "unchecked"
-                                                else "it doesn't import"))
-                fixes.append(e["fix"])
-            elif e["state"] == "unavailable":          # setup makes an environment with a Python it runs on
-                why.append(f"doesn't run on Python {facts['python']['version']}")
-                fixes.append(errors.other_python_steps(engine, "3.13").rstrip(".") if checkout else add)
-            else:
-                why.append("its Python package isn't installed" if engine == "robyn" else "not installed")
-                fixes.append(add)
-        if engine == "robyn" and facts.get("r") is not None and not r.get("robyn"):
-            why.append("R has no Robyn package" if r.get("rscript") else "R not found")
-            fixes.append(r.get("fix") or f"install R from {R_DOWNLOAD}")
-        if why:
-            gaps[engine] = f"{'; '.join(why)}. Fix: {'; '.join(fixes)}"
+        gap = found[engine]
+        fixes = [fix for fix in (gap["fix"], gap["r_fix"]) if fix]
+        if gap["why"]:
+            gaps[engine] = f"{'; '.join(gap['why'])}. " + (f"Fix: {'; '.join(fixes)}" if fixes
+                                                          else f"How: {errors.AVX2_DOCS}")
         else:
-            ready[engine] = name
+            there = "" if states[engine] == "ready" else f" (in {own[engine]['env']})"
+            ready[engine] = SHORT_NAMES[engine] + there
     return ready, gaps
 
 
@@ -628,16 +647,30 @@ def render(facts: dict) -> tuple[str, list[str]]:
             out += [_indent(line) for line in _files_held(ins["mode"])]
 
     to_add: list[str] = []
+    own, gaps = facts.get("own") or {}, engine_gaps(facts)
 
     def extra_lines(rows):
         for e in rows:
             name = ENGINE_NAMES.get(e["extra"], e["purpose"])
             label = f"{name} [{e['extra']}]"
+            there = own.get(e["extra"])
+            fix = gaps[e["extra"]]["fix"] if e["engine"] else e.get("fix")
             if e["state"] == "ready":
                 out.append(_line("ok", f"{label}: ready"))
+            elif there and there["state"] == "ready":
+                out.append(_line("ok", f"{label}: ready in {there['env']}"))
+            elif there and fix:                        # in setup's environment, and not known to work
+                checked = there["state"] != "unchecked"
+                says = "it doesn't import" if checked else "couldn't check that it imports"
+                out.append(_line("fix" if checked else "note", f"{label}: in {there['env']}, but {says}"))
+                if there.get("reason"):
+                    out.append(_indent(there["reason"]))
+                out.append(_indent(f"install it again with: {fix}"))
+                if checked:
+                    fixes.append(f"{name} doesn't import in {there['env']}: {fix}")
             elif e["state"] == "missing":
                 out.append(_line("add", f"{label}: not installed"))
-                out.append(_indent(f"install it with: {e['fix']}"))
+                out.append(_indent(f"install it with: {fix}"))
                 to_add.append(e["extra"])
             elif e["state"] == "broken":
                 out.append(_line("fix", f"{label}: installed, but it doesn't import"))
@@ -648,6 +681,10 @@ def render(facts: dict) -> tuple[str, list[str]]:
                 out.append(_line("note", f"{label}: installed, but couldn't check that it imports"))
                 out.append(_indent(e["reason"]))
                 out.append(_indent(e["fix"]))
+            elif e["engine"] and fix:                  # another Python runs it: the reason, then the one fix
+                out.append(_line("no", f"{label}: can't run on this Python"))
+                out.append(_indent(e["reason"].split("\nWhat to do: ", 1)[0]))
+                out.append(_indent(f"What to do: {fix}"))
             else:
                 out.append(_line("no", f"{label}: can't run here"))
                 out.append(_indent(e["reason"]))
@@ -663,7 +700,8 @@ def render(facts: dict) -> tuple[str, list[str]]:
             what = (f"R is at {r['rscript']}, without the Robyn package" if r["rscript"]
                     else "R (Rscript) wasn't found")
             out.append(_line("add", f"R for Robyn: {what}"))
-            out.append(_indent(r["fix"]))
+            robyn = gaps["robyn"]
+            out.append(_indent(robyn["r_fix"] or f"{robyn['fix']} adds the Python side, then says how to add this"))
     out += ["", "Other extras"]
     extra_lines([e for e in facts["extras"] if not e["engine"]])
 

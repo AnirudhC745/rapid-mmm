@@ -38,6 +38,11 @@ have the details. All data in the repo is synthetic.
   gap in a Robyn fit that held weeks out, or anything in an export that
   doesn't record its weeks. If you fitted a model without running
   `rapid-mmm check` first, run it on that file.
+- **The dashboard contacts nobody.** It used to load Chart.js from
+  cdn.jsdelivr.net, which told that service the reader's IP address. Chart.js
+  4.6.2 is now in the package, with its licence, and inside every page, so
+  the charts also draw offline. Each page is about 215 KB larger. Pages built
+  with an earlier version still load it from jsDelivr: build them again.
 
 ### Docs
 

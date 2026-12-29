@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' __CHART_URL__; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
 <title>__TITLE__</title>
 <style>
@@ -29,14 +29,16 @@
   </nav>
 </header>
 <main id="main" class="wrap">
-  <p id="nochart" class="note warn" hidden>The chart library couldn't load (offline, or blocked), so charts are hidden. Every number is still in the tables below each section.</p>
+  <p id="nochart" class="note warn" hidden>This browser couldn't draw the charts, so they are hidden. Every number is still in the tables below each section.</p>
   <div id="panels"></div>
 </main>
 <footer class="wrap foot" id="foot">
   <p class="credit">Created by <a href="https://github.com/dataloton">dataloton</a></p>
   <p id="footer"></p>
 </footer>
-<script src="__CHART_URL__" integrity="__CHART_SRI__" crossorigin="anonymous"></script>
+<script id="chart-js">
+/*__CHART_JS__*/
+</script>
 <script type="application/json" id="mmm-data">__DATA__</script>
 <script type="application/json" id="mmm-texts">__TEXTS__</script>
 <script>

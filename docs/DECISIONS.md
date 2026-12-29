@@ -1597,6 +1597,12 @@ the slide order follow [design/report_reference.html](design/report_reference.ht
 - **Rejected:** a warning in place of a refusal (the total is wrong whatever the reader does next); telling people to add the weeks before a launch with zero sales (the model credits the launch to the spend that started with it, and the data check refuses a week with no sales); running the whole data check before every fit (it blocks on more than this, and `data_readiness: strict` already does it for those who want it).
 - **Where:** `rapid_mmm.missing_weeks`; tests `tests/test_missing_weeks.py`; [the learning](learnings/engines.md#a-missing-row-was-added-up-as-nothing).
 
+### Chart.js is inside every dashboard page (2026-12-27)
+- **Decision:** the package carries the released Chart.js 4.6.2 file, unchanged, with its licence and that of the colour library its build includes. Every page contains a copy with both notices, and its Content Security Policy allows no request at all.
+- **Rejected:** a separate file beside `index.html` (a dashboard is sent as one file, and would lose its charts); loading it from jsDelivr when the reader is online (it tells a third party who opened the page).
+- **Cost:** about 215 KB a page. Business F's went to 4.50 MB, 1.29 MB compressed.
+- **Where:** `dashboard.chart_library`, `scripts/vendor_chartjs.py`; tests `tests/test_dashboard_offline.py`; [the learning](learnings/dashboard.md#a-page-that-contacts-nobody).
+
 ### Planned for 0.12.3 (2026-12-24, changed 2026-12-25)
 Cut on 2026-12-25 to three pull requests, in the order below, to ship by 2027-01-01. The last two stop false claims to clients, which wait only for a release that ships within 7 days ([How releases work](#how-releases-work)), and the release couldn't do that with the wizard in it. The wizard and the two slide bugs moved to [0.12.4](#planned-for-0124-2026-12-25). If 0.12.3 can't ship by then, the two fixes go out alone as a `.postN` of 0.12.2.
 

@@ -135,10 +135,10 @@ How it stays honest:
   S-shaped and edge-case curves, and checks every number against Python to
   within 1e-9. CI requires Node, so
   this test can't be skipped there.
-- **No data leaves the page.** The only outside request is Chart.js 4.6.2
-  from jsDelivr, pinned by version and integrity hash; a Content Security
-  Policy blocks everything else. Without it (offline, say) the charts are hidden
-  and the numbers are still in the tables.
+- **No data leaves the page, and it contacts nobody.** Chart.js 4.6.2 is
+  inside the page, so it opens offline with its charts, and a Content
+  Security Policy blocks every request. The few links open another site only
+  when you click them.
 - **Readable by everyone.** Light and dark themes (following the system, with
   a toggle), the Okabe-Ito colour-blind-safe palette, models told apart by
   marker shape and label as well as colour, verdicts as text with a symbol,

@@ -234,10 +234,9 @@ last screen links to GitHub's release page instead. When a box is built:
 my LinkedIn profile. They carry no referrer. The LinkedIn button is a plain
 link, with none of LinkedIn's own scripts or images.
 
-**One existing exception: the dashboard loads Chart.js from
-cdn.jsdelivr.net.** Opening it tells that service the reader's IP address,
-though no data. That is so today for every dashboard. Chart.js will ship in
-the package instead, with its licence notice, before the wizard does.
+**The dashboard contacts nobody either.** Up to 0.12.3 it loaded Chart.js
+from cdn.jsdelivr.net, which told that service the reader's IP address,
+though no data. From 0.12.4 Chart.js is in the package and inside each page.
 
 ## 5. Questions go to GitHub Discussions
 

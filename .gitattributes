@@ -22,3 +22,5 @@ data/business_e/source/** -text
 data/business_e/source/generator/seed/** -text
 data/business_e/source/truth/** -text
 data/business_e/source/data/model_ready/** -text
+# Chart.js as released: its checksums are recorded (SHA256SUMS beside it)
+src/rapid_mmm/dashboard_assets/chartjs/** -text

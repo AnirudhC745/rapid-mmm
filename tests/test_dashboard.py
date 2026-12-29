@@ -1,5 +1,5 @@
 """The static dashboard: it builds, it embeds exactly what the MCP tools
-return, and it loads nothing but the pinned chart library."""
+return, and it loads nothing from anywhere."""
 
 import json
 import re
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from rapid_mmm import dashboard
-from rapid_mmm.dashboard import CHART_JS_SRI, CHART_JS_URL, build, label, main, money
+from rapid_mmm.dashboard import build, label, main, money
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -154,16 +154,15 @@ def test_robyn_band_is_the_range_across_models(site):
 
 # ------------------------------------------------- no requests, safe embed
 
-def test_only_request_is_the_pinned_chart_library(site):
+def test_the_page_requests_nothing(site):
     html = site.read_text(encoding="utf-8")
     credit = "https://github.com/dataloton"
-    assert set(re.findall(r"https?://[^\s\"'<>);]+", html)) == {CHART_JS_URL, credit}
+    # The other two are in Chart.js's own notices, which are comments.
+    assert set(re.findall(r"https?://[^\s\"'<>);]+", html)) == {
+        credit, "https://www.chartjs.org", "https://github.com/kurkle/color#readme"}
     # The credit is a link the reader can follow, never something the page loads.
     assert html.count(credit) == 1 and f'<a href="{credit}">dataloton</a>' in html
-    assert "@4.6.2/" in CHART_JS_URL and CHART_JS_SRI.startswith("sha256-")
-    tags = re.findall(r"<script\b[^>]*\bsrc=[^>]*>", html)
-    assert tags == [f'<script src="{CHART_JS_URL}" integrity="{CHART_JS_SRI}" '
-                    'crossorigin="anonymous">']
+    assert not re.search(r"<script\b[^>]*\bsrc\s*=", html, re.I) and "sourceMappingURL" not in html
     assert not re.search(r"<(link|img|iframe|object|embed)\b", html)
     assert "@import" not in html and "url(" not in html
     # Every script body, whatever the tag's case, attributes or closing form.
@@ -172,7 +171,8 @@ def test_only_request_is_the_pinned_chart_library(site):
         assert call not in scripts, call
     # The browser enforces it too.
     csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html).group(1)
-    assert "default-src 'none'" in csp and f"script-src 'unsafe-inline' {CHART_JS_URL}" in csp
+    assert csp == ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                   "img-src data:; base-uri 'none'; form-action 'none'")
 
 
 def test_embedded_json_cannot_close_its_script_tag():

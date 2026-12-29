@@ -42,8 +42,9 @@ gets 405, and a folder without an `index.html` gets 404 (no listings), as
 does a `.gz` copy asked for by name. It
 has no MCP server, no upload, no form, no API key and no user data, and it
 writes nothing: the files are read-only to the non-root user it runs as.
-The dashboard loads Chart.js from jsDelivr, as the published page does;
-everything else comes from the container.
+From 0.12.4 the dashboard has Chart.js inside the page, so everything comes
+from the container. A demo built from an earlier release loads it from
+jsDelivr.
 
 The demo is synthetic data only. Cloud Run's own request logs (Cloud
 Logging) record each visitor's IP address and user agent; the demo itself

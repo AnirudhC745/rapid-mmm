@@ -10,8 +10,9 @@
 // nothing and records every live chart: its tab, title (the canvas's
 // aria-label), axis titles, labels, dataset labels and data, the text each
 // tooltip would show, and the text its plugins would draw (annotations).
-// With --no-charts the page runs without Chart.js, as when its CDN request
-// fails. With --narrow every max-width media query matches, as on a phone;
+// With --no-charts the page runs without Chart.js. The page's own copy of
+// Chart.js is loaded first, to show it runs, and then swapped for the
+// stand-in. Anything that tries to reach the network is an error. With --narrow every max-width media query matches, as on a phone;
 // a label Chart.js draws on several lines is recorded as a list of lines.
 "use strict";
 const fs = require("fs");
@@ -24,6 +25,17 @@ const narrow = args.includes("--narrow");
 const slides = args.filter((a) => a.startsWith("--slide=")).map((a) => a.slice("--slide=".length));
 const [pagePath, query = ""] = args.filter((a) => !/^--(no-charts$|narrow$|slide=)/.test(a));
 const page = fs.readFileSync(pagePath, "utf8");
+
+// ------------------------------------------------------------ no network
+
+const errors = [];
+function blocked(how, what) { errors.push("network: " + how + " " + String(what)); }
+const network = {};
+for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "Image", "Worker", "SharedWorker",
+                    "importScripts", "open"]) {
+  network[name] = function (what) { blocked(name, what); };
+}
+network.navigator = { sendBeacon: (what) => blocked("sendBeacon", what), userAgent: "" };
 
 // ------------------------------------------------------------ fake DOM
 
@@ -52,7 +64,12 @@ class Element {
   set hidden(v) { if (v) this.attributes.hidden = ""; else delete this.attributes.hidden; }
   get firstChild() { return this.childNodes[0] || null; }
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
-  setAttribute(k, v) { this.attributes[k] = String(v); }
+  setAttribute(k, v) {
+    if (k === "src" || k === "srcset" || (k === "href" && this.tagName !== "A")) blocked(this.tagName + " " + k, v);
+    this.attributes[k] = String(v);
+  }
+  set src(v) { this.setAttribute("src", v); }
+  set srcset(v) { this.setAttribute("srcset", v); }
   getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
   removeAttribute(k) { delete this.attributes[k]; }
   appendChild(n) {
@@ -121,13 +138,13 @@ const document = {
   querySelectorAll: (sel) => html.querySelectorAll(sel),
 };
 const location = { search: query, hash: "", pathname: "/index.html", href: "" };
-const errors = [];
 const window = {
+  ...network,
   matchMedia: (q) => ({ matches: narrow && /max-width/.test(q), addEventListener() {} }),
   addEventListener() {},
 };
 const ctx = {
-  window, document, location, console,
+  ...network, window, document, location, console,
   history: { replaceState(_, __, url) { location.hash = url; } },
   localStorage: { getItem: () => null, setItem() {} },
   getComputedStyle: () => ({ getPropertyValue: () => "", fontFamily: "" }),
@@ -209,12 +226,14 @@ class FakeChart {
 }
 const deep = () => new Proxy({}, { get: (o, k) => (k in o ? o[k] : (o[k] = deep())), set: (o, k, v) => { o[k] = v; return true; } });
 FakeChart.defaults = deep();
-if (!noCharts) window.Chart = FakeChart;
-ctx.Chart = noCharts ? undefined : FakeChart;
 vm.createContext(ctx);
+const library = /<script id="chart-js">([\s\S]*?)<\/script>/.exec(page);
+if (library) vm.runInContext(library[1], ctx, { filename: "chart-js" });
+const libraryVersion = library ? window.Chart.version : null;
+window.Chart = ctx.Chart = noCharts ? undefined : FakeChart;
 
 // The page's inline scripts, in order (mmm.js, then app.js): a bare
-// <script> opening tag, so the Chart.js tag and the JSON data block are
+// <script> opening tag, so the Chart.js script and the JSON data block are
 // left out; any case, and any closing form.
 for (const m of page.matchAll(/<script>([\s\S]*?)<\/script\b[^>]*>/gi)) {
   vm.runInContext(m[1], ctx, { filename: "page-script" });
@@ -287,6 +306,7 @@ const out = {
   controls: read(document.getElementById("controls")).visible,
   header_links: document.getElementById("links") ? read(document.getElementById("links")).links : [],
   tabs,
+  chart_library: libraryVersion,
   errors: errors.concat(chartErrors),
 };
 process.stdout.write(JSON.stringify(out));

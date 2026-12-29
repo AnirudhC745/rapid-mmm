@@ -3,9 +3,8 @@
     rapid-mmm-dashboard --models data --out site
 
 Every number on the page comes from results.py and compare.py, the same code
-behind the MCP tools, embedded as JSON. The page loads one script from
-outside, a pinned Chart.js from jsDelivr (with a subresource-integrity hash),
-and makes no other requests. The scenario planner's maths (interpolation,
+behind the MCP tools, embedded as JSON. Chart.js is in the page too
+(dashboard_assets/chartjs), so the page makes no requests. The scenario planner's maths (interpolation,
 synergy, per-draw totals, quantiles) is ported to JS in
 dashboard_assets/mmm.js; tests/test_dashboard_parity.py checks that it agrees
 with results.run_scenario.
@@ -39,10 +38,7 @@ from .textfiles import write_text
 
 ASSETS = Path(__file__).resolve().parent / "dashboard_assets"
 
-CHART_JS_VERSION = "4.6.2"
-CHART_JS_URL = f"https://cdn.jsdelivr.net/npm/chart.js@{CHART_JS_VERSION}/dist/chart.umd.min.js"
-# SHA-256 of that file, as published by jsDelivr's package API.
-CHART_JS_SRI = "sha256-PyiPTyaILCa1iTH7WGqbTzA3C13jjWncAFsL0FsI4RM="
+CHART_JS = ASSETS / "chartjs"         # version, source and checksums: SHA256SUMS there
 
 # Per-channel limits the Optimiser tab offers; None is "No limit".
 OPTIMIZER_LIMITS = (0.1, 0.2, 0.3, None)
@@ -1093,6 +1089,15 @@ def _embedded(obj: dict) -> str:
     return json.dumps(obj, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
 
+def chart_library() -> str:
+    """Chart.js for the page's own <script>, with its licences. The last
+    line's source map is left out: it names a file the page doesn't have."""
+    code = re.sub(r"\n//# sourceMappingURL=\S+\s*$", "\n", (CHART_JS / "chart.umd.min.js").read_text(encoding="utf-8"))
+    notices = "\n\n".join((CHART_JS / f"LICENSE-{name}.txt").read_text(encoding="utf-8").strip()
+                          for name in ("chartjs", "kurkle-color"))
+    return f"/*\nChart.js and @kurkle/color, which it includes:\n\n{notices}\n*/\n{code}"
+
+
 def render(payload: dict, title: str | None = None, texts: dict | None = None) -> str:
     template = (ASSETS / "template.html").read_text(encoding="utf-8")
     texts = texts or page_texts([i18n.DEFAULT], {}, i18n.DEFAULT)
@@ -1104,9 +1109,8 @@ def render(payload: dict, title: str | None = None, texts: dict | None = None) -
         "__DIR__": texts["languages"][lang]["dir"],
         "__TITLE__": _html_escape(shown),
         "__TITLED__": "" if title else 'data-text="page.title"',
-        "__CHART_URL__": CHART_JS_URL,
-        "__CHART_SRI__": CHART_JS_SRI,
         "/*__CSS__*/": (ASSETS / "style.css").read_text(encoding="utf-8"),
+        "/*__CHART_JS__*/": chart_library(),
         "/*__MMM_JS__*/": (ASSETS / "mmm.js").read_text(encoding="utf-8"),
         "/*__I18N_JS__*/": (ASSETS / "i18n.js").read_text(encoding="utf-8"),
         "/*__APP_JS__*/": (ASSETS / "app.js").read_text(encoding="utf-8"),

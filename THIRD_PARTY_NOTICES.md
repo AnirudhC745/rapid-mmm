@@ -18,3 +18,20 @@ the following third-party files, each under its own licence.
 
 The client report's HTML embeds subsets of these fonts, and its PDF embeds
 them. The OFL allows this.
+
+## Chart.js
+
+- **Files:** `src/rapid_mmm/dashboard_assets/chartjs/`. The dashboard's
+  charts are drawn with it, and every dashboard page contains a copy.
+- **Source:** the official 4.6.2 release on npm, from
+  https://github.com/chartjs/Chart.js. Its build includes @kurkle/color
+  0.6.6, from https://github.com/kurkle/color. `scripts/vendor_chartjs.py`
+  extracts the files and checks both archives' sha256. The checksum of each
+  file is in `src/rapid_mmm/dashboard_assets/chartjs/SHA256SUMS`.
+- **Copyright:** © 2014-2024 Chart.js Contributors; © 2018-2024 Jukka
+  Kurkela.
+- **Licence:** MIT, for both. The full texts are in
+  [`LICENSE-chartjs.txt`](src/rapid_mmm/dashboard_assets/chartjs/LICENSE-chartjs.txt)
+  and
+  [`LICENSE-kurkle-color.txt`](src/rapid_mmm/dashboard_assets/chartjs/LICENSE-kurkle-color.txt).
+  They are installed with the package and copied into every page.

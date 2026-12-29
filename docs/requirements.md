@@ -358,12 +358,11 @@ the same way ([where each file is](commands.md#connect)).
 | When | What it reaches |
 |---|---|
 | Installing | [PyPI](https://pypi.org); [CRAN](https://cran.r-project.org) for Robyn; GitHub, when uv installs Python |
-| Viewing the dashboard | jsdelivr.net, for the chart library |
+| Viewing the dashboard | Nothing (before 0.12.4: jsdelivr.net, for the chart library) |
 | Colab | Google, with your account |
 
 **Works offline once installed:** fitting, the server, grading, the report
-and building the dashboard. An offline dashboard shows its tables without
-the charts. Your AI app needs its own connection, and what the server
+and the dashboard, charts included. Your AI app needs its own connection, and what the server
 answers goes to that app.
 
 Rapid MMM itself sends nothing anywhere.

@@ -11,7 +11,9 @@ description = "Marketing mix modelling toolkit and local MCP server: data checks
 # The PyPI page: docs/pypi_description.md (below).
 dynamic = ["readme"]
 license = "MIT"
-license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/rapid_mmm/report/fonts/OFL.txt"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/rapid_mmm/report/fonts/OFL.txt",
+                 "src/rapid_mmm/dashboard_assets/chartjs/LICENSE-chartjs.txt",
+                 "src/rapid_mmm/dashboard_assets/chartjs/LICENSE-kurkle-color.txt"]
 authors = [{ name = "Youssef Hakim" }]
 keywords = ["marketing mix modelling", "mmm", "mcp", "meridian", "pymc-marketing", "robyn", "bayesian", "geo experiments"]
 classifiers = [

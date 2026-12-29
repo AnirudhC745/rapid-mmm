@@ -1305,7 +1305,7 @@
   "page.title": {"text": "Tableau de bord Rapid MMM", "status": "machine draft, needs native review", "source": "dfc31854"},
   "page.skip": {"text": "Aller au contenu", "status": "machine draft, needs native review", "source": "ac576a66"},
   "page.sections": {"text": "Sections du tableau de bord", "status": "machine draft, needs native review", "source": "a1cbb539"},
-  "page.no_charts": {"text": "La bibliothèque de graphiques n'a pas pu se charger (hors ligne ou bloquée) : les graphiques sont masqués. Tous les chiffres restent dans les tableaux sous chaque section.", "status": "machine draft, needs native review", "source": "845c17f4"},
+  "page.no_charts": {"text": "Ce navigateur n'a pas pu afficher les graphiques : ils sont masqués. Tous les chiffres restent dans les tableaux sous chaque section.", "status": "machine draft, needs native review", "source": "09839bb7"},
   "page.credit": {"text": "Créé par {name}", "status": "machine draft, needs native review", "source": "00dcbcc2"},
   "page.footer": {"text": "Généré avec {generator}, à partir du même code de résultats que les outils MCP. Graphiques : Chart.js. Aucune donnée ne quitte cette page.", "status": "machine draft, needs native review", "source": "7b807a86"},
   "page.language": {"text": "Langue", "status": "machine draft, needs native review", "source": "a4fe6526"},

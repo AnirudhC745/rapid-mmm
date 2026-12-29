@@ -1277,7 +1277,7 @@ Written by `scripts/translations.py`; don't edit it here. 0 of 1854 texts are re
 | draft | `page.title` | `` Rapid MMM dashboard ``<br>MMM is marketing mix modelling | `` Tableau de bord Rapid MMM `` |
 | draft | `page.skip` | `` Skip to content `` | `` Aller au contenu `` |
 | draft | `page.sections` | `` Dashboard sections `` | `` Sections du tableau de bord `` |
-| draft | `page.no_charts` | `` The chart library couldn't load (offline, or blocked), so charts are hidden. Every number is still in the tables below each section. `` | `` La bibliothèque de graphiques n'a pas pu se charger (hors ligne ou bloquée) : les graphiques sont masqués. Tous les chiffres restent dans les tableaux sous chaque section. `` |
+| draft | `page.no_charts` | `` This browser couldn't draw the charts, so they are hidden. Every number is still in the tables below each section. `` | `` Ce navigateur n'a pas pu afficher les graphiques : ils sont masqués. Tous les chiffres restent dans les tableaux sous chaque section. `` |
 | draft | `page.credit` | `` Created by {name} `` | `` Créé par {name} `` |
 | draft | `page.footer` | `` Built with {generator} from the same results code as the MCP tools. Charts: Chart.js. No data leaves this page. `` | `` Généré avec {generator}, à partir du même code de résultats que les outils MCP. Graphiques : Chart.js. Aucune donnée ne quitte cette page. `` |
 | draft | `page.language` | `` Language `` | `` Langue `` |

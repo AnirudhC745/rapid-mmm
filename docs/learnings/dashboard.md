@@ -435,3 +435,23 @@ plan could have been worked out under different limits.
   C's had been written by `grade_models`, not `grade_businesses.py`, whose
   run changed its dataset label and export paths, so C was rewritten the
   way it was made.
+
+## A page that contacts nobody
+
+*2026-12-27, v0.12.4.* Up to 0.12.3 the page loaded Chart.js from jsDelivr.
+It is now in the package and copied into each page.
+
+- The npm file matched the hash the page already pinned, so the charts run
+  the same code as before.
+- Its last line names a source map the page doesn't have, and a browser's
+  developer tools would ask for it. `chart_library` drops that line from the
+  page and leaves the vendored file as released.
+- The licence of a bundled file covers only its own project. Chart.js's
+  build includes @kurkle/color, also MIT, whose notice has to ship as well.
+- `tests/js/page_text.js` records every way a script can reach the network
+  (`fetch`, an image's `src` and so on) as an error, so every test that reads
+  a page checks it. It also runs the page's own copy of Chart.js before it
+  swaps in the stand-in.
+- The fake page can't show that charts are drawn. I opened business F's page
+  in Chrome with every connection sent to a proxy that isn't there, and the
+  charts drew.

@@ -118,7 +118,7 @@ def test_the_reader_separates_visible_hover_and_hidden_text(node, tmp_path):
                 "links": [{"text": "link two", "href": "go-two/"}], "charts": []},
     }
     assert got["header_links"] == []
-    # Without Chart.js (its CDN request failed) the text is the same and nothing is drawn.
+    # Without Chart.js the text is the same and nothing is drawn.
     bare = read_page(node, page, charts=False)
     assert bare["tabs"]["one"]["visible"] == ["shown one", "link one", "more one"]
     assert bare["tabs"]["one"]["charts"] == []

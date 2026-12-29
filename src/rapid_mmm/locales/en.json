@@ -1306,7 +1306,7 @@
   "page.title": {"text": "Rapid MMM dashboard", "note": "MMM is marketing mix modelling"},
   "page.skip": {"text": "Skip to content"},
   "page.sections": {"text": "Dashboard sections"},
-  "page.no_charts": {"text": "The chart library couldn't load (offline, or blocked), so charts are hidden. Every number is still in the tables below each section."},
+  "page.no_charts": {"text": "This browser couldn't draw the charts, so they are hidden. Every number is still in the tables below each section."},
   "page.credit": {"text": "Created by {name}"},
   "page.footer": {"text": "Built with {generator} from the same results code as the MCP tools. Charts: Chart.js. No data leaves this page."},
   "page.language": {"text": "Language"},

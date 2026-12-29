@@ -45,6 +45,24 @@ have the details. All data in the repo is synthetic.
 - **PyMC-Marketing reads a file with an unused column named like a channel.**
   With that `promo` flag in the file and not in the config, its fit stopped
   with the same Python error.
+- **The report says a channel is strongest "in every model" only when it is**
+  ([issue 138](https://github.com/dataloton/rapid-mmm/issues/138)). It picked
+  the channel by the middle value across the models. On business C, Robyn
+  ranks TV above paid search, and on business E, hb ranks CRM above TV, yet
+  slides 3 and 5 said "in every model".
+  - When more than half the models rank a channel first, the report gives the
+    count, such as "in 3 of 4 models". Otherwise it says the models don't
+    agree. A model whose top two channels print the same return has no first
+    choice. A channel that another model lacks counts too.
+  - The budget map says above or below profit breakeven only when every model
+    agrees. On sample A it said the largest budget sits below, and
+    PyMC-Marketing puts it above. "Its next dollar returns less than
+    breakeven" and the channel pages follow the same rule.
+  - "Which channels deserve more budget?" says which channels clear
+    breakeven, where it called them strongest. It no longer says no channel
+    is graded A or B when one below breakeven is.
+  - The map no longer says two channels are "worth testing first because they
+    move the most money".
 - **A weekly file with rows missing is no longer fitted** ([issue 120](https://github.com/dataloton/rapid-mmm/issues/120)). With 10
   region-weeks missing from business F, Robyn read 674.2M of revenue where
   the whole file has 681.9M, and PyMC-Marketing fitted the holes as weeks

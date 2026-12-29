@@ -147,7 +147,7 @@
     "findings": [
      {
       "grade": "–",
-      "head": "Paid search is the strongest signal: 0.6–9.2 per $1 in every model (not graded).",
+      "head": "Paid search is the strongest signal in 2 of 3 models: 0.6–9.2 per $1 across all three (not graded).",
       "sub": ""
      },
      {
@@ -199,7 +199,7 @@
      {
       "q": "Which channels deserve more budget?",
       "a": "Not yet",
-      "text": "Paid search looks strongest, but the channels aren't graded yet.",
+      "text": "Paid search looks strongest in 2 of 3 models, but the channels aren't graded yet.",
       "path": "Grading the models shows which channels can carry a budget move."
      },
      {
@@ -244,7 +244,7 @@
      },
      {
       "grade": "–",
-      "head": "Paid search is the strongest signal: 0.6–9.2 per $1 in every model (not graded).",
+      "head": "Paid search is the strongest signal in 2 of 3 models: 0.6–9.2 per $1 across all three (not graded).",
       "sub": "",
       "n": "02"
      },
@@ -738,7 +738,7 @@
    "kind": "map",
    "section": "business",
    "kicker": "WHERE TO INVEST",
-   "headline": "Your largest budget sits below profit breakeven; your best-looking channel is a mid-sized one.",
+   "headline": "Your largest budget sits below profit breakeven; the channel ranked first in 2 of 3 models is a mid-sized one.",
    "headline_rule": "map.largest_vs_best",
    "data": {
     "chart": "bubble_log_y",
@@ -835,7 +835,7 @@
      ],
      [
       "So what",
-      "Paid search sits furthest above the line. TV holds 37% of budget below it. Both are worth testing first because they move the most money."
+      "Paid search sits highest, above the line in 2 of 3 models. TV holds 37% of budget below it."
      ]
     ],
     "footer": [

@@ -122,8 +122,47 @@ class Facts:
             s = rules.join([self.low(c) for c in cs])
         return capped(s) if cap else s
 
-    def strongest(self):
+    def highest(self):
+        """The channel with the highest middle value across the models: where
+        the charts draw it. It says nothing about how each model ranks it."""
         return max(self.channels, key=lambda c: self.roi_mid[c])
+
+    def tops(self) -> list[list[str]]:
+        """Each model's strongest channel, with the next one when both print
+        the same figure as the sentences round it (one decimal). A model ranks
+        all its own channels, also one another model lacks, which the report
+        leaves out: business E without CRM in one model said TV was the
+        strongest in every model, though hb ranks CRM first."""
+        out = []
+        for m in self.models:
+            roi = {c: x.roi for c, x in m.channels.items() if x.roi is not None and not math.isnan(x.roi)}
+            v = sorted(roi, key=lambda c: -roi[c])
+            level = len(v) > 1 and fmt.ratio(roi[v[0]], 1) == fmt.ratio(roi[v[1]], 1)
+            out.append(v[:2] if level else v[:1])
+        return out
+
+    def firsts(self) -> dict[str, int]:
+        """The channels ranked first and by how many models, the most first.
+        A model whose top two are level has no first choice."""
+        ranked = [top[0] for top in self.tops() if len(top) == 1]
+        order = [*self.channels, *sorted(set(ranked) - set(self.channels))]
+        return {c: ranked.count(c) for c in sorted(set(ranked), key=lambda c: (-ranked.count(c), order.index(c)))}
+
+    def strongest(self):
+        """The channel more than half of all the models rank first, or None:
+        the middle value alone called business C's search the strongest "in
+        every model", though one model ranks TV first."""
+        return next((c for c, k in self.firsts().items() if k * 2 > self.n and c in self.channels), None)
+
+    def every_first(self) -> bool:
+        """Whether every model ranks the same channel first."""
+        return self.n in self.firsts().values()
+
+    def side(self, c) -> str:
+        """Where every model puts the channel's return against profit
+        breakeven, "above" or "below", or "split". Exactly at it is neither,
+        as in above_be_everywhere and below_be_everywhere."""
+        return "above" if c in self.above_be_everywhere() else "below" if c in self.below_be_everywhere() else "split"
 
     def largest(self):
         return max(self.channels, key=lambda c: self.spend[c])
@@ -151,15 +190,16 @@ class Facts:
 
     def margin_holds(self):
         """A or B channels above breakeven on average in every model whose
-        next dollar returns less than breakeven in at least one model (every
-        model giving one): held, not added to."""
+        next dollar returns less than breakeven in every model too: held, not
+        added to."""
         return [c for c in self.ab() if c in self.above_be_everywhere()
-                and len(m := self.inp.per_model(c, "mroi")) == self.n and min(m) < self.be]
+                and len(m := self.inp.per_model(c, "mroi")) == self.n and max(m) < self.be]
 
     def margin_unclear(self):
-        """The rest of those above breakeven on average: a model gives no
-        next-dollar return, or one sits exactly at breakeven. Held, with that
-        reason, never "returns less than breakeven", which no model showed."""
+        """The rest of those above breakeven on average: the models put the
+        next dollar on both sides of breakeven, one sits exactly at it, or one
+        gives no next-dollar return. Held, with that reason, never "returns
+        less than breakeven", which not every model showed."""
         return [c for c in self.ab() if c in self.above_be_everywhere()
                 and c not in self.add_to() and c not in self.margin_holds()]
 
@@ -499,13 +539,39 @@ def agenda(f: Facts) -> Slide:
                                  for n, k in AGENDA]})
 
 
+def _no_strongest(f: Facts):
+    """The finding when no channel is first in more than half the models: how
+    many rank each one first, and how many have their top two level."""
+    firsts, tops = f.firsts(), f.tops()
+    level = sum(len(top) == 2 for top in tops)
+    if not firsts:
+        head = t("find.strongest_level")
+    else:
+        said = [t("find.first_in" if i == 0 else "find.also_first_in", name=f.low(c), k=k)
+                for i, (c, k) in enumerate(firsts.items())]
+        head = t("find.strongest_none", counts=join([*said, t("find.level_in", k=level)], "clauses")
+                 if level else join(said))
+    # The weakest grade of the channels it names, as in _finding_above, or of
+    # the level ones when it names none.
+    grade = max(f.grade.get(c) or f.inp.grade(c) or rules.NOT_GRADED for c in firsts or [c for top in tops for c in top])
+    return None, head, t("find.strongest_none_sub"), grade
+
+
 def _finding_strongest(f: Facts):
+    """The channel (None without one), the finding, the line under it and its grade."""
     c = f.strongest()
+    if c is None:
+        return _no_strongest(f)
     g = f.grade[c]
     rng = fmt.ratio_range(f.roi_lo[c], f.roi_hi[c], 1)
     said = {"name": f.lab(c), "range": rng}
-    head = t("find.strongest_weak", graded=rules.graded(g), **said) if g == "D" else \
-        rules.say(g, t("find.strongest", **said), t("find.strongest_likely", **said))
+    if f.every_first():
+        head = t("find.strongest_weak", graded=rules.graded(g), **said) if g == "D" else \
+            rules.say(g, t("find.strongest", **said), t("find.strongest_likely", **said))
+    else:
+        said |= {"k": f.firsts()[c], "n": f.n}
+        head = t("find.strongest_weak_most", graded=rules.graded(g), **said) if g == "D" else \
+            rules.say(g, t("find.strongest_most", **said), t("find.strongest_likely_most", **said))
     rec = f.test_record()
     sub = f.why(c)
     if rec and rec["channel"] == c:
@@ -513,7 +579,7 @@ def _finding_strongest(f: Facts):
         if p and p["excludes_zero"]:
             sub = (t("find.tested_dark", lift=p["text"], region=f.inp.region_label(rec["geos"]["treatment"][0]))
                    if rec["design_type"] == "go_dark" else t("find.tested"))
-    return c, head, sub
+    return c, head, sub, g
 
 
 def _finding_above(f: Facts, skip):
@@ -596,8 +662,8 @@ def executive(f: Facts) -> Slide:
          "sub": t("kpi.breakeven_is", be=fmt.ratio(f.be)), "warn": verdict != "pays back"},
     ]
     findings = []
-    c, head, sub = _finding_strongest(f)
-    findings.append({"grade": f.grade[c], "head": head, "sub": sub})
+    c, head, sub, g = _finding_strongest(f)
+    findings.append({"grade": g, "head": head, "sub": sub})
     used = {c}
     x = _finding_above(f, used)
     if x:
@@ -658,6 +724,21 @@ def executive(f: Facts) -> Slide:
                  + ([t("answers.standing")] if f.graded else []))
 
 
+def _nothing_to_add_to(f: Facts):
+    """The answer on more budget when no channel graded A or B is above
+    breakeven in every model: the channels that are, else how the models rank
+    them. One channel that is both keeps the sentence on the ranking."""
+    c, clear = f.strongest(), f.above_be_everywhere()
+    grades_ = "none" if not f.graded else "elsewhere" if f.ab() else "low"
+    if clear and not (f.every_first() and clear == [c]):
+        return t("q.more_clear", names=f.lows(clear), n=len(clear), grades=grades_)
+    if f.every_first():
+        return t("q.more_first", name=f.low(c), grades=grades_)
+    if c is not None:
+        return t("q.more_most", name=f.low(c), k=f.firsts()[c], n=f.n, grades=grades_)
+    return t("q.more_split" if f.firsts() else "q.more_level", grades=grades_)
+
+
 def questions(f: Facts) -> Slide:
     inp = f.inp
     be = fmt.ratio(f.be)
@@ -691,7 +772,6 @@ def questions(f: Facts) -> Slide:
         ask(q2, "partly", t("q.profit_partly", be=be, above=above, below=f.n - above),
             t("q.profit_partly_path_no_test" if f.no_test() else "q.profit_partly_path"))
     # 3. More budget?
-    strong = [c for c in f.above_be_everywhere()] or [f.strongest()]
     good = f.add_to()            # the decision's "add to" (next dollar above breakeven)
     margin, unclear = f.margin_holds(), f.margin_unclear()
     nt, nv = f.next_test(), f.need_variation()
@@ -710,11 +790,8 @@ def questions(f: Facts) -> Slide:
                                  *held))
     elif held:
         ask("q.more", "not_yet", seq(*held), t("q.held_path"))
-    elif not f.graded:
-        ask("q.more", "not_yet", t("q.more_ungraded", names=f.lows(strong), n=len(strong)),
-            t("q.more_ungraded_path"))
     else:
-        ask("q.more", "not_yet", t("q.more_no", names=f.lows(strong), n=len(strong)), path_b)
+        ask("q.more", "not_yet", _nothing_to_add_to(f), path_b if f.graded else t("q.more_ungraded_path"))
     # 4. Less budget?
     weak = f.below_be_everywhere()
     weak_ab = [c for c in weak if f.grade[c] in ("A", "B")]
@@ -801,8 +878,8 @@ def top10(f: Facts) -> Slide:
                 "sub": t("top.drove_sub", margin=rules.margin_label(inp.margin),
                          verdict={"pays back": "above", "below breakeven": "below",
                                   "around breakeven": "around"}[v])})
-    c, head, sub = _finding_strongest(f)
-    out.append({"grade": f.grade[c], "head": head, "sub": sub})
+    c, head, sub, g = _finding_strongest(f)
+    out.append({"grade": g, "head": head, "sub": sub})
     used = {c}
     x = _finding_above(f, used)
     if x:
@@ -1154,12 +1231,20 @@ def investment_map(f: Facts) -> Slide:
                     "revenue": f.roi_mid[c] * f.spend[c], "grade": f.grade[c],
                     "label": f"{f.lab(c)} {fmt.ratio(f.roi_mid[c], 1)}",
                     "faded": f.grade[c] in ("C", "D", rules.NOT_GRADED), "dashed": f.grade[c] == "D"})
-    big = f.largest()
-    best = f.strongest()
-    ranks = sorted(f.channels, key=lambda c: f.spend[c])
-    pos = ranks.index(best) / max(len(ranks) - 1, 1)
-    head = t("map.same" if big == best else "map.headline", below=f.roi_mid[big] < f.be,
-             size="small" if pos < 1 / 3 else "mid" if pos < 2 / 3 else "large")
+    big, best = f.largest(), f.strongest()
+    side = f.side(big)
+    top = f.highest()           # the bubble's place, whatever each model ranks first
+    if best is None:
+        k = "no_first" if f.firsts() else "level"
+        head = t(f"map.{k}_split") if side == "split" else t(f"map.{k}", below=side == "below")
+    else:
+        # Named when the box names another channel as the highest.
+        said = {"side": side, "every": f.every_first(), "k": f.firsts()[best], "n": f.n,
+                "named": best != top, "name": f.low(best)}
+        ranks = sorted(f.channels, key=lambda c: f.spend[c])
+        pos = ranks.index(best) / max(len(ranks) - 1, 1)
+        head = t("map.same", **said) if big == best else \
+            t("map.headline", size="small" if pos < 1 / 3 else "mid" if pos < 2 / 3 else "large", **said)
     xmax = max(f.spend.values()) * 1.15
     step = 10 ** math.floor(math.log10(xmax / 4))
     step = next(s * step for s in (1, 2, 4, 5, 10) if xmax / (s * step) <= 5)
@@ -1168,12 +1253,13 @@ def investment_map(f: Facts) -> Slide:
     ylo = min(0.3, min(f.roi_mid.values()) / 1.6)
     yhi = max(14.0, max(f.roi_mid.values()) * 1.6)
     so = []
-    if f.grade[best] not in ("A", "B"):
-        so.append(t("map.best_above", name=f.lab(best)))
-    if f.roi_mid[big] < f.be:
-        so.append(t("map.big_below", name=f.lab(big), share=fmt.pct(f.share[big])))
-    if len(so) == 2:
-        so.append(t("map.both"))
+    level = [fmt.ratio(v, 1) for v in f.roi_mid.values()].count(fmt.ratio(f.roi_mid[top], 1)) > 1
+    if f.grade[top] not in ("A", "B") and not level:        # two bubbles with one figure: neither is the highest
+        k = f.side(top)
+        so.append(t(f"map.best_{k}", name=f.lab(top),
+                    **({"k": sum(v > f.be for v in f.inp.per_model(top, "roi")), "n": f.n} if k == "split" else {})))
+    if side != "above":
+        so.append(t(f"map.big_{side}", name=f.lab(big), share=fmt.pct(f.share[big])))
     return Slide("map", "business", t("map.kicker"), head, "map.largest_vs_best",
                  data={"chart": "bubble_log_y", "points": pts, "be": f.be,
                        "yticks": [[v, fmt.ratio(v, 1 if v < 1 or v == 2.5 else 0)]
@@ -1270,7 +1356,7 @@ def diverge(f: Facts) -> Slide:
 
 
 def curves(f: Facts) -> Slide:
-    best, big = f.strongest(), f.largest()
+    best, big = f.highest(), f.largest()
     third = [c for c in sorted(f.channels, key=lambda c: -f.roi_mid[c]) if c not in (best, big)][:1]
     picks = [best, big] + third
     panels = []

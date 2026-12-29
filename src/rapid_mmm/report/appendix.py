@@ -1077,7 +1077,9 @@ def deep_dives(f: Facts) -> list[Slide]:
         rois = [(m, m.channels[c]) for m in f.models]
         lo, hi = f.roi_lo[c], f.roi_hi[c]
         where = "above" if lo > f.be else "no_revenue" if hi < 1 else "below" if hi < f.be else "around"
-        perf = t(f"dive.perf_{where}", be=fmt.ratio(f.be), margin=margin)
+        # Below breakeven, it can still earn back its cost in every model, or only in some.
+        perf = t("dive.perf_below_every" if where == "below" and lo > 1 else f"dive.perf_{where}",
+                 be=fmt.ratio(f.be), margin=margin)
         # 0.12.1 (grades_wording.md): the grade in the four answers' words.
         head = t("dive.headline", name=f.lab(c), range=fmt.ratio(lo) if f.n == 1 else fmt.ratio_range(lo, hi),
                  where=where, graded=g in GRADES, word=t(f"grade.{g}") if g in GRADES else "", grade=g)

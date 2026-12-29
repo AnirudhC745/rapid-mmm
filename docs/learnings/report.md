@@ -926,3 +926,35 @@ varies within regions" ([issue 111](https://github.com/dataloton/rapid-mmm/issue
   geo test does. The tests list those phrases and fail on any other.
 - **pdftotext writes Latin-1 unless told otherwise** (`-enc UTF-8`): a scan
   for "région" found nothing in the French PDF and looked like a pass.
+
+## "In every model" is checked model by model
+
+Slides 3 and 5 called one channel the strongest "in every model". The channel
+came from the highest middle value across the models, and nothing compared
+the models' own rankings (issue 138, 0.12.4).
+
+- **A range that holds in every model doesn't make a ranking hold.** "5.7–8.3
+  per $1 in every model" was true of business E's TV. "Strongest" wasn't: hb
+  has CRM at 31.41 and TV at 6.13.
+- **A middle value has a side of breakeven even when the models don't.**
+  Sample A's TV is at 1.32 in the middle, with one model at 2.76 against a
+  breakeven of 2.50, and the headline said "below".
+- **A list picked by one rule needs that rule's words.** Slide 4 listed the
+  channels above breakeven in every model and said they "look strongest". No
+  model ranks business E's radio and print first.
+- **"No channel is graded A or B" was printed when there was nothing to add
+  budget to.** A channel graded B and below breakeven leaves nothing to add
+  to as well, and the next answer on the slide named it.
+- **Keep the pick for a chart apart from the pick for a sentence.** The
+  bubble drawn highest can be another channel than the one most models rank
+  first. Name both, or a reader takes them for one.
+- **Ask what the list was filtered by first.** The report keeps only the
+  channels every model has. With CRM missing from one of business E's models,
+  TV was again first "in every model", though hb ranks CRM first.
+
+On all seven sample runs, the tests compare the strongest channel, the map's
+headline and the channel pages with the models' own figures. Slide 4 and the
+map's box are checked as exact sentences on business C, D and E and sample A,
+and on made-up returns for each case.
+
+Tests: `tests/test_strongest_channel.py`.

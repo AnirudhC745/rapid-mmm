@@ -146,7 +146,7 @@
     "findings": [
      {
       "grade": "D",
-      "head": "Paid search looks strongest: 0.6–9.2 per $1 in every model, but it is graded Unreliable (D).",
+      "head": "Paid search looks strongest in 3 of 4 models: 0.6–9.2 per $1 across all four, but it is graded Unreliable (D).",
       "sub": "The models disagree on how large its effect is."
      },
      {
@@ -199,7 +199,7 @@
      {
       "q": "Which channels deserve more budget?",
       "a": "Not yet",
-      "text": "Paid search looks strongest, but no channel is graded A or B.",
+      "text": "Paid search looks strongest in 3 of 4 models, but no channel is graded A or B.",
       "path": "Next steps to a B: a TV test."
      },
      {
@@ -245,7 +245,7 @@
      },
      {
       "grade": "D",
-      "head": "Paid search looks strongest: 0.6–9.2 per $1 in every model, but it is graded Unreliable (D).",
+      "head": "Paid search looks strongest in 3 of 4 models: 0.6–9.2 per $1 across all four, but it is graded Unreliable (D).",
       "sub": "The models disagree on how large its effect is.",
       "n": "02"
      },
@@ -781,7 +781,7 @@
    "kind": "map",
    "section": "business",
    "kicker": "WHERE TO INVEST",
-   "headline": "Your largest budget sits below profit breakeven; your best-looking channel is a mid-sized one.",
+   "headline": "Your largest budget sits below profit breakeven; the channel ranked first in 3 of 4 models is a mid-sized one.",
    "headline_rule": "map.largest_vs_best",
    "data": {
     "chart": "bubble_log_y",
@@ -878,7 +878,7 @@
      ],
      [
       "So what",
-      "Paid search sits furthest above the line. TV holds 37% of budget below it. Both are worth testing first because they move the most money."
+      "Paid search sits highest, above the line in 2 of 4 models. TV holds 37% of budget below it."
      ]
     ],
     "footer": [

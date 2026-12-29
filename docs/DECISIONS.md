@@ -1718,6 +1718,16 @@ Always-on channels with 6 weeks of spend lost, share where a lost stretch is nam
 - **With it:** a channel can't have a control's name ([issue 137](https://github.com/dataloton/rapid-mmm/issues/137)). The data check and PyMC-Marketing put both in one table and stopped with a Python error. The rule holds for every engine, since each fit runs the data check first, so hb and Robyn no longer accept such a config.
 - **Where:** `robyn_export.one_column_each`, `results.one_row_each`, `data_file.check_names`; tests `tests/test_channel_names.py`; [the learning](learnings/engines.md#two-rows-with-one-name-and-only-the-last-was-kept).
 
+### The strongest channel is the one most models rank first (2026-12-29)
+- **Found:** the report picked its strongest channel by the middle value across the models, and said "in every model" ([issue 138](https://github.com/dataloton/rapid-mmm/issues/138)). One model of four on business C and one of three on business E rank another channel first.
+- **Decision:** a channel is the strongest when more than half of all the models rank it first. The report says "in every model" when all do, and gives the count when most do. Two of four isn't a majority: it then says the models don't agree and how many rank each channel first.
+- **Ties:** a model whose top two channels print the same return has no first choice, and stays in the total. The report's own rounding (one decimal) decides, with no other threshold. No sample has a tie.
+- **Breakeven:** "above" and "below profit breakeven" need every model, on the budget map, for the next dollar and on the channel pages. Otherwise the sentence says the models disagree.
+- **A model ranks all its own channels,** also one that another model lacks. The report leaves that channel out, so it is never the strongest, but it can keep another from being first in every model.
+- **The charts keep the middle value.** The map draws its bubbles there, so its box can still name the highest one when that channel isn't graded A or B. When the models put it on both sides of the line, the box says in how many it is above. It names none when the two highest print the same return. When the headline's channel is another one than the box's, the headline names it.
+- **Removed:** "Both are worth testing first because they move the most money". It named the fourth-largest budget of seven on business D, and on business E the same report has no test to recommend.
+- **Where:** `Facts.tops`, `firsts`, `strongest`, `side` and `margin_holds` in `report/business.py`; tests `tests/test_strongest_channel.py`; [the learning](learnings/report.md#in-every-model-is-checked-model-by-model).
+
 ### Planned for 0.12.3 (2026-12-24, changed 2026-12-25)
 Cut on 2026-12-25 to three pull requests, in the order below, to ship by 2027-01-01. The last two stop false claims to clients, which wait only for a release that ships within 7 days ([How releases work](#how-releases-work)), and the release couldn't do that with the wizard in it. The wizard and the two slide bugs moved to [0.12.4](#planned-for-0124-2026-12-25). If 0.12.3 can't ship by then, the two fixes go out alone as a `.postN` of 0.12.2.
 

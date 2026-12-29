@@ -147,7 +147,7 @@
     "findings": [
      {
       "grade": "C",
-      "head": "TV is probably the strongest channel: 5.7–8.3 per $1 in every model.",
+      "head": "TV is probably the strongest channel, first in 2 of 3 models: 5.7–8.3 per $1 across all three.",
       "sub": "A test showed it drives sales (−4.1% revenue when it went dark in Atlantic), but not yet how much."
      },
      {
@@ -211,7 +211,7 @@
      {
       "q": "Which channels deserve more budget?",
       "a": "Not yet",
-      "text": "TV and radio & print look strongest, but no channel is graded A or B.",
+      "text": "TV and radio & print clear profit breakeven in every model, but no channel is graded A or B.",
       "path": "Next steps to a B: planned spend variation on Performance Max, paid search, paid social and CRM."
      },
      {
@@ -256,7 +256,7 @@
      },
      {
       "grade": "C",
-      "head": "TV is probably the strongest channel: 5.7–8.3 per $1 in every model.",
+      "head": "TV is probably the strongest channel, first in 2 of 3 models: 5.7–8.3 per $1 across all three.",
       "sub": "A test showed it drives sales (−4.1% revenue when it went dark in Atlantic), but not yet how much.",
       "n": "02"
      },
@@ -1828,7 +1828,7 @@
    "kind": "map",
    "section": "business",
    "kicker": "WHERE TO INVEST",
-   "headline": "Your largest budget sits below profit breakeven; your best-looking channel is one of the largest.",
+   "headline": "Your largest budget sits below profit breakeven; the channel ranked first in 2 of 3 models is one of the largest.",
    "headline_rule": "map.largest_vs_best",
    "data": {
     "chart": "bubble_log_y",
@@ -1995,7 +1995,7 @@
      ],
      [
       "So what",
-      "TV sits furthest above the line. Streaming video holds 20% of budget below it. Both are worth testing first because they move the most money."
+      "TV sits furthest above the line. Streaming video holds 20% of budget below it."
      ]
     ],
     "footer": [
@@ -22867,7 +22867,7 @@
     "strip": [
      [
       "PERFORMANCE",
-      "Earns back its cost in revenue in some models but not its profit at a 40% margin."
+      "Earns back its cost in revenue in every model, but doesn't turn a profit at a 40% margin."
      ],
      [
       "SATURATION",
@@ -24629,7 +24629,7 @@
     "strip": [
      [
       "PERFORMANCE",
-      "Earns back its cost in revenue in some models but not its profit at a 40% margin."
+      "Earns back its cost in revenue in every model, but doesn't turn a profit at a 40% margin."
      ],
      [
       "SATURATION",

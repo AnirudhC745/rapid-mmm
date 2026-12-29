@@ -540,7 +540,7 @@
    "kind": "map",
    "section": "business",
    "kicker": "WHERE TO INVEST",
-   "headline": "Your largest budget sits below profit breakeven; your best-looking channel is a mid-sized one.",
+   "headline": "The models don't agree on whether your largest budget clears profit breakeven; your best-looking channel is a mid-sized one.",
    "headline_rule": "map.largest_vs_best",
    "data": {
     "chart": "bubble_log_y",
@@ -637,7 +637,7 @@
      ],
      [
       "So what",
-      "Paid search sits furthest above the line. TV holds 53% of budget below it. Both are worth testing first because they move the most money."
+      "Paid search sits furthest above the line. TV holds 53% of budget, above the line in some models and below it in others."
      ]
     ],
     "footer": [
@@ -3080,7 +3080,7 @@
     "strip": [
      [
       "PERFORMANCE",
-      "Earns back its cost in revenue in some models but not its profit at a 40% margin."
+      "Earns back its cost in revenue in every model, but doesn't turn a profit at a 40% margin."
      ],
      [
       "SATURATION",

@@ -469,6 +469,23 @@ The rule: after changing a module other code shares (`export_common`,
 `results`, `grading`, an exporter), grep `tests/` for every file that
 imports it and run them all, with the inventory and the guards.
 
+*2026-12-30 · v0.12.4.* The same test found another one. I had given
+Meridian's `_export` a new required argument, the fit's config, and the
+test's stand-in didn't take it. Worse, a real caller didn't pass it:
+`examples/meridian_business_f/fit_meridian_f.py` would have fitted to the
+end and then failed at the export. The tests that run this example replace
+`_export` with a function that takes anything, so they pass either way.
+The argument is optional now. Before changing what a function takes, look
+for its callers in `examples/` and `scripts/` too, even when its name
+starts with an underscore.
+
+What an export holds needs the same care. `tests/test_meridian_fit.py`
+compares the exact list of fields that a re-export adds. This release adds
+two, `outcome_column` and `outcome_from`, and CI skips that file, since
+Meridian isn't installed there: it would have failed in the release
+checks. When an export gains a field, look for such a list in the tests
+that need an engine.
+
 ## A test that passes on Windows can fail on Linux
 
 *2026-12-15, v0.12.* The first audit batch passed here and failed all

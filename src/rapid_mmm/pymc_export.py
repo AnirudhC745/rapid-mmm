@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from importlib.util import find_spec
 from pathlib import Path
 
-from . import currencies, data_check, data_file, regions
+from . import currencies, data_check, data_file, outcomes, regions
 from .calibrate import pull_for_fit, stamp
 from .data_changes import PROFILE, read_data, write_profile
 from .errors import InternalError, UserValueError, require_extra, user_message
@@ -55,6 +55,7 @@ from .export_common import (
     _num,
     holdout_rows,
     parse_holdout,
+    read_info,
     record_fit_identity,
     register_export,
     say,
@@ -1554,18 +1555,19 @@ def _common_args(p: argparse.ArgumentParser) -> None:
                    help="posterior draws to export for credible intervals (default 200)")
     p.add_argument("--ci-level", type=float, default=0.9)
     p.add_argument("--currency", default="", help=currencies.HELP)
-    p.add_argument("--model-name", default="pymc-mmm")
-    p.add_argument("--outcome", default="revenue",
-                   help="what the target measures, e.g. revenue or conversions")
+    p.add_argument("--model-name", help="the model's name (default: pymc-mmm)")
+    p.add_argument("--outcome", help=outcomes.HELP)
     p.add_argument("--interactions", help="optional interactions.csv to include")
     p.add_argument("--multipliers", type=float, nargs="+", default=DEFAULT_MULTIPLIERS,
                    help="spend multipliers for the response curves")
 
 
 def _export(mmm, args, fit_seed: int | None = None) -> None:
+    outcome = outcomes.record(args.outcome, mmm.target_column)
     export = extract(mmm, n_draws=args.draws, multipliers=tuple(args.multipliers),
                      ci_level=args.ci_level, currency=args.currency,
-                     model_name=args.model_name, outcome=args.outcome, fit_seed=fit_seed)
+                     model_name=args.model_name or "pymc-mmm", outcome=outcome["outcome"], fit_seed=fit_seed)
+    export["model_info"].update(outcome)
     out = write_export(export, args.out, interactions=args.interactions)
     print(f"Wrote rapid-mmm export to {out}")
 
@@ -1579,8 +1581,7 @@ def main_export(argv: list[str] | None = None) -> None:
                                     "(prior_check.json)")
     _common_args(p)
     args = p.parse_args(argv)
-    from .export_common import (carry_forward, read_info, restored_on_failure, same_fit_file,
-                                same_fit_prior_check)
+    from .export_common import carry_forward, restored_on_failure, same_fit_file, same_fit_prior_check
     previous = read_info(args.out)
     had_check = (Path(args.out) / "prior_check.json").exists()
     kept_check = same_fit_prior_check(args.out, args.model)     # before write_export clears it
@@ -1609,7 +1610,8 @@ def main_export(argv: list[str] | None = None) -> None:
                   "pass --config to write it."
                   + (" The one in this folder is removed: it has no record that it came from this fit."
                      if had_check else ""))
-        say(carry_forward(args.out, previous, args.model, profile=profile)[1])
+        say(carry_forward(args.out, previous, args.model, profile=profile, named=bool(args.model_name))[1])
+    say(outcomes.note(read_info(args.out)))
     record_run(args.out, engine="pymc", action="export")
     say(register_export(args.out))
     if cfg is not None:
@@ -1655,6 +1657,7 @@ def main_fit(argv: list[str] | None = None) -> None:
     data_check.stamp(args.out, checked)
     write_profile(args.out, config, data)
     print(f"Saved fitted model to {saved}")
+    say(outcomes.note(read_info(args.out)))
     record_run(args.out, engine="pymc", config=config, action="fit")
     say(register_export(args.out))
     _record_trial(config, args.out)

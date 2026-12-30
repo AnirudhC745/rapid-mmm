@@ -96,11 +96,11 @@ class _Reached(Exception):
 
 @contextlib.contextmanager
 def fake_meridian():
-    """Meridian's modules, with a loader that keeps the table it is given."""
+    """Meridian's modules, with a loader that keeps what it is given: the table and its options."""
     given = {}
 
-    def loader(df, **_):
-        given["df"] = df
+    def loader(df, **options):
+        given.update(options, df=df)
         raise _Reached
     load = types.ModuleType("meridian.data.load")
     load.CoordToColumns, load.DataFrameDataLoader = (lambda **kw: kw), loader

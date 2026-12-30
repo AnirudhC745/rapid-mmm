@@ -44,7 +44,7 @@ import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from . import currencies, data_file, registry
+from . import currencies, data_file, outcomes, registry
 from .errors import UserFacingError, UserValueError
 from .textfiles import write_text
 
@@ -249,7 +249,6 @@ def model_measures(engine: str, config: Mapping) -> dict:
     diagnosis block's) and ``data_source`` ("real" or "simulated"). None
     where the config doesn't say. A Meridian model with a revenue per KPI
     column also has ``revenue_per_kpi``: no test calibrates it."""
-    kinds = {"revenue": "money", "non-revenue": "count", "non_revenue": "count"}
     source = config.get("data_source")
     if source not in (None, "real", "simulated"):
         raise UserValueError(
@@ -260,7 +259,7 @@ def model_measures(engine: str, config: Mapping) -> dict:
     outcome = ((config.get("coord_to_columns") or {}).get("kpi") if engine == "meridian"
                else config.get("target_column"))
     return {"outcome": outcome,
-            "outcome_kind": kinds.get(str(config.get("kpi_type") or "").lower()),
+            "outcome_kind": outcomes.of_kpi_type(config.get("kpi_type")),
             "currency": currencies.of_config(config) or None,
             "source": source,
             **({"revenue_per_kpi": col} if engine == "meridian" and (col := revenue_per_kpi(config)) else {})}

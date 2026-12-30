@@ -100,6 +100,8 @@ class Benchmark:
     interval_level: float = 0.9
     notes: dict = field(default_factory=dict)
     data_fingerprint: dict | None = None
+    outcome_column: str = ""            # as on MMMResults, for outcomes.says_count
+    outcome_from: str = ""
 
     @classmethod
     def load(cls, folder: str | Path) -> "Benchmark":
@@ -120,7 +122,8 @@ class Benchmark:
                    secondary=info.get("secondary"), forecast=tuple(rows),
                    interval_level=float(info.get("interval_level", 0.9)),
                    notes=info.get("notes") or {},
-                   data_fingerprint=info.get("data_fingerprint"))
+                   data_fingerprint=info.get("data_fingerprint"),
+                   outcome_column=info.get("outcome_column") or "", outcome_from=info.get("outcome_from") or "")
 
     def describe(self) -> dict:
         return {"kind": "benchmark", "model_name": self.model_name,
@@ -396,7 +399,7 @@ def mta_crosscheck(mta: MTAEvidence, mmms: dict, method: str | None = None,
             for m, r in mmms.items():
                 if m not in rois or not rois[m]["roi"]:
                     continue
-                key = "roas" if r.outcome == "revenue" else "conversions_per_spend"
+                key = "roas" if r.money_outcome else "conversions_per_spend"
                 v = mta_rows[meth][key]
                 q = v / rois[m]["roi"] if v is not None else None
                 ratio[meth][m] = q
@@ -414,7 +417,7 @@ def mta_crosscheck(mta: MTAEvidence, mmms: dict, method: str | None = None,
         "caveats": list(MTA_CAVEATS),
         "warnings": warnings,
         "channels": rows,
-        "summary": _mta_summary(rows, methods),
+        "summary": _mta_summary(rows, methods, {r.money_outcome for r in mmms.values()}),
         "note": ("Ratio = MTA ROAS / MMM ROI (for an MMM whose outcome isn't revenue, MTA "
                  f"conversions per unit of spend / MMM ROI). Above {MTA_MORE:.1f}: MTA "
                  f"credits more; below {MTA_LESS:.2f}: MTA credits less. Cross-check "
@@ -446,8 +449,11 @@ def _span(lo, hi) -> str:
     return f"{lo:.1f}×" if abs(hi - lo) < 0.05 else f"{lo:.1f}–{hi:.1f}×"
 
 
-def _mta_summary(rows, methods) -> str:
-    parts = [f"for {ch}, MTA ROAS is {_span(lo, hi)} the MMMs' ROI across methods "
+def _mta_summary(rows, methods, revenue: set[bool]) -> str:
+    """``revenue``: whether the MMMs explain revenue. The ratio is of what
+    each one is compared with (``mta_crosscheck``), so it is named by that."""
+    what = {(True,): "MTA ROAS is", (False,): "MTA conversions per unit of spend are"}.get(tuple(revenue), "MTA is")
+    parts = [f"for {ch}, {what} {_span(lo, hi)} the MMMs' ROI across methods "
              f"(MTA {word})" for ch, lo, hi, word in _channel_spans(rows, methods)]
     dark = [r["channel"] for r in rows if not r["measurable"]]
     text = ("Compared with the MMMs, " + "; ".join(parts) + "." if parts

@@ -43,7 +43,7 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path, PureWindowsPath
 
-from . import currencies, data_check, data_file, regions
+from . import currencies, data_check, data_file, outcomes, regions
 from .calibrate import pull_for_fit, stamp
 from .data_changes import PROFILE, read_data, write_profile
 from .errors import UserFacingError, UserFileNotFoundError, UserRuntimeError, UserValueError
@@ -58,6 +58,7 @@ from .export_common import (
     fit_stats,
     holdout_rows,
     parse_holdout,
+    read_info,
     record_fit_identity,
     register_export,
     say,
@@ -733,17 +734,18 @@ def extract(raw: dict, job: dict, extras: dict, currency: str = "",
 def _common_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--out", required=True, help="folder to write the export to")
     p.add_argument("--currency", default="", help=currencies.HELP)
-    p.add_argument("--model-name", default="robyn-mmm")
-    p.add_argument("--outcome", default="revenue",
-                   help="what the target measures, e.g. revenue or conversions")
+    p.add_argument("--model-name", help="the model's name (default: robyn-mmm)")
+    p.add_argument("--outcome", help=outcomes.HELP)
     p.add_argument("--interactions", help="optional interactions.csv to include")
     p.add_argument("--multipliers", type=float, nargs="+", default=DEFAULT_MULTIPLIERS,
                    help="spend multipliers for the response curves")
 
 
 def _write(raw: dict, job: dict, extras: dict, args) -> Path:
-    export = extract(raw, job, extras, currency=args.currency, model_name=args.model_name,
-                     outcome=args.outcome, multipliers=tuple(args.multipliers))
+    outcome = outcomes.record(args.outcome, job["dep_var"])
+    export = extract(raw, job, extras, currency=args.currency, model_name=args.model_name or "robyn-mmm",
+                     outcome=outcome["outcome"], multipliers=tuple(args.multipliers))
+    export["model_info"].update(outcome)
     out = write_export(export, args.out, interactions=args.interactions)
     print(f"Wrote rapid-mmm export to {out}")
     return out
@@ -768,7 +770,7 @@ def names_r_keeps(columns: list[str]) -> None:
     """Stop before R starts on a column name that R doesn't leave as it is.
     Robyn refuses a space. It rewrites any other ("Jour_d'achat" becomes
     "Jour_d.achat"), then says that the dates are wrong or that the data
-    don't have the column."""
+    don't have the column (issue 155)."""
     refused = [c for c in columns if not KEPT_BY_R.fullmatch(c)]
     if refused:
         one = len(refused) == 1
@@ -984,7 +986,8 @@ def main_fit(argv: list[str] | None = None) -> None:
         print(f"Note: {note}")
     model_dir = Path(args.model_dir or Path(args.out) / "robyn_model")
     data = read_data(config)
-    raw, job, extras = fit(config, model_dir, tuple(args.multipliers), args.outcome,
+    outcome = outcomes.record(args.outcome, config.get("target_column"))["outcome"]
+    raw, job, extras = fit(config, model_dir, tuple(args.multipliers), outcome,
                            args.rscript, args.python)
     _write(raw, job, extras, args)
     stamp_carryover(args.out, robyn_carryover(model_dir, extras["channel_names"]))
@@ -996,6 +999,7 @@ def main_fit(argv: list[str] | None = None) -> None:
     data_check.stamp(args.out, checked)
     write_profile(args.out, config, data)
     print(f"Saved Robyn output to {model_dir}")
+    say(outcomes.note(read_info(args.out)))
     record_run(args.out, engine="robyn", config=config, action="fit")
     say(register_export(args.out))
 
@@ -1010,14 +1014,15 @@ def main_export(argv: list[str] | None = None) -> None:
     config = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else {}
     args.currency = currencies.for_command(args, config, undone="Nothing was written.")
     raw, job, extras = load_saved(args.model)
-    from .export_common import carry_forward, read_info, restored_on_failure, same_fit_file
+    from .export_common import carry_forward, restored_on_failure, same_fit_file
     previous = read_info(args.out)
     profile = same_fit_file(args.out, args.model, PROFILE)      # before write_export clears it
     with restored_on_failure(args.out):
         _write(raw, job, extras, args)
-        say(carry_forward(args.out, previous, args.model, profile=profile)[1])
+        say(carry_forward(args.out, previous, args.model, profile=profile, named=bool(args.model_name))[1])
         stamp_carryover(args.out, robyn_carryover(args.model, extras["channel_names"]))
         stamp_limit_notes(args.out, limit_notes(args.model, raw.get("select_model"), job, extras["channel_names"]))
+    say(outcomes.note(read_info(args.out)))
     record_run(args.out, engine="robyn", action="export")
     say(register_export(args.out))
 

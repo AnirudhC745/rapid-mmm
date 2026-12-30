@@ -6,6 +6,9 @@ The cloud run found that a TF Beta built from Python float lists is
 float32, which Meridian 2.2.2's PriorDistribution rejects (it expects
 float64). build_model now uses Meridian's backend and np_float_dtype.
 
+The last test fits a small model of orders with the config that `init`
+writes (issue 169).
+
     pytest -m meridian tests/test_meridian_plan.py
 """
 
@@ -139,3 +142,42 @@ def test_business_e_converted_prior_sets_tvs_roi_prior_in_meridians_order():
     assert np.isfinite(x).all() and (x > 0).all()
     assert (x[:, i] >= want["low"]).all() and (x[:, i] <= want["high"]).all()
     assert np.isfinite(np.asarray(roi.log_prob(draws.astype(backend.np_float_dtype)))).all()
+
+
+def test_the_config_init_writes_for_orders_can_be_fitted(tmp_path, monkeypatch):
+    """From 0.12.0 to 0.12.3 Meridian refused the kpi_type that init wrote
+    for a count, and nothing ran the two together (issue 169). The commands
+    and the config are as a user has them. Only the sampler is cut short,
+    outside the config, so this says nothing about the model's quality."""
+    from rapid_mmm import cli, outcomes
+    from rapid_mmm.results import MMMResults
+    from weekly_files import as_csv, regional
+
+    channels = ("tv_spend", "search_spend", "social_spend")
+    rows = [{"date": r["date"], "geo": r["geo"], "orders": round(float(r["revenue"]) / 400),
+             **{c: r[c] for c in (*channels, "price")}}
+            for r in regional() if r["geo"] in ("on_ottawa", "qc_quebec_city") and r["date"] >= "2024"]
+    (tmp_path / "weekly.csv").write_text(as_csv(rows), encoding="utf-8")
+    models = tmp_path / "models"
+    assert not cli.main(["init", str(tmp_path / "weekly.csv"), "--date", "date", "--geo", "geo", "--outcome", "orders",
+                         "--channels", *(f"{c}={c.removesuffix('_spend')}" for c in channels), "--controls", "price",
+                         "--currency", "EUR", "--out", str(models)])
+    config = models / "configs" / "meridian.json"
+    written = config.read_bytes()
+    assert json.loads(written)["kpi_type"] == "non_revenue"
+
+    real, fitted = mx.fit, []
+
+    def short_fit(cfg):
+        fitted.append(real({**cfg, "sampling": {"n_prior": 50, "n_chains": 2, "n_adapt": 60, "n_burnin": 60, "n_keep": 60,
+                                                "seed": 1}}))
+        return fitted[-1]
+    monkeypatch.setattr(mx, "fit", short_fit)
+    mx.main_fit(["--config", str(config), "--out", str(models / "meridian")])
+    assert config.read_bytes() == written and fitted[0].input_data.kpi_type == "non_revenue"
+
+    r = MMMResults.load(models / "meridian")
+    assert (r.outcome, r.outcome_column, r.outcome_from, r.currency) == ("kpi", "orders", "config", "EUR")
+    assert outcomes.says_count(r) == "label" and outcomes.name_of(r) == "orders" and not r.money_outcome
+    assert r.list_channels() == ["search", "social", "tv"] and r.total_outcome == pytest.approx(
+        sum(row["orders"] for row in rows), rel=1e-3)

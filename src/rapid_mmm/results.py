@@ -41,7 +41,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Mapping
 
-from . import data_check, missing_weeks, regions
+from . import data_check, missing_weeks, outcomes, regions
 from .errors import InternalError, UserFileNotFoundError, UserKeyError, UserValueError
 from .health_rules import STANDARD as CONVERGENCE_STANDARD
 from .health_rules import GOODNESS, UNKNOWN, VERDICTS, fit_findings, judged, missing_fit, with_fit_check
@@ -133,6 +133,15 @@ def signed_int(v: float) -> str:
     −177,364 (never the hyphen)."""
     s = f"{v:,.0f}"
     return "−" + s[1:] if s.startswith("-") and s.strip("-0,") else s.lstrip("-")
+
+
+def three_digits(v: float) -> str:
+    """A number a count brings per unit of spend, with three digits that say
+    something: 0.00813 orders per euro is 0.01 with two decimals, and so is
+    0.00733 (issue 152). ``digits`` in app.js has the same rule."""
+    if not math.isfinite(v):
+        return f"{v:.2f}"
+    return f"{v:.{min(10, max(0, 2 - int(f'{v:.2e}'.split('e')[1])))}f}"
 
 
 def interpolate(points: Points, spend: float, method: str = "pchip") -> float:
@@ -430,6 +439,12 @@ class MMMResults:
     calibration_unknown: dict = field(default_factory=dict)
     # What fitted the model, e.g. "Google Meridian 2.2.2" or "PyMC-Marketing 1.5.0".
     engine: str = ""
+    # The outcome's column, and where its label in ``outcome`` comes from
+    # (outcomes.record). Exports have both from 0.12.4; an older one gets them
+    # from the files its fit left, else "" (outcomes.recorded). Whether the
+    # outcome is a count is for outcomes.says_count to say.
+    outcome_column: str = ""
+    outcome_from: str = ""
     # How curves are drawn between their points: "pchip" or "linear".
     interpolation: str = "pchip"
     # What the draws are: "posterior" (Meridian, PyMC-Marketing), or
@@ -500,6 +515,7 @@ class MMMResults:
             # Never assumed to be revenue: money_outcome decides whether
             # spend can be taken off it.
             outcome=info.get("outcome") or "outcome",
+            **outcomes.recorded(info, data_dir),
             currency=info.get("currency", ""),
             period=info.get("period", ""),
             ci_level=float(info.get("ci_level", 0.9)),
@@ -931,7 +947,8 @@ class MMMResults:
                 q = (t["converted_prior"] or {}).get("q05_q50_q95") or []
                 p = f"experiment {t.get('experiment')}"
                 if len(q) == 3:
-                    p += f", converted into an ROI prior with median {q[1]:.2f} (90% {q[0]:.2f} to {q[2]:.2f})"
+                    low, median, high = map(self.per_unit, q)
+                    p += f", converted into an ROI prior with median {median} (90% {low} to {high})"
                 parts.append(p)
                 continue
             if "in_model" in t:            # hb's and PyMC-Marketing's in-model test
@@ -945,9 +962,9 @@ class MMMResults:
                           f"(90% {signed_int(pl['ci'][0])} to {signed_int(pl['ci'][1])})")
                 parts.append(p)
                 continue
-            p = f"lift test ROI {t['experiment_roi']:.2f}"
+            p = f"lift test ROI {self.per_unit(t['experiment_roi'])}"
             if t.get("standard_error") is not None:
-                p += f" (SE {t['standard_error']:.2f})"
+                p += f" (SE {self.per_unit(t['standard_error'])})"
             if t.get("start_date") and t.get("end_date"):
                 p += f", {t['start_date']} to {t['end_date']}"
             parts.append(p)
@@ -1267,9 +1284,25 @@ class MMMResults:
     @property
     def money_outcome(self) -> bool:
         """Whether the outcome is money, so spend can be taken off it. Only
-        "revenue" says so (the rule the MTA cross-check uses): "sales" or a
-        KPI can be a count."""
-        return self.outcome.strip().lower() == "revenue"
+        "revenue" says so: "sales" or a KPI can be a count. It doesn't in an
+        export that calls orders revenue without anyone having chosen that
+        (``outcomes.says_count``, issue 152)."""
+        return self.outcome.strip().lower() == "revenue" and not outcomes.says_count(self)
+
+    @property
+    def outcome_label(self) -> str:
+        """The outcome as models are compared by it (``outcomes.label_of``)."""
+        return outcomes.label_of(self)
+
+    @property
+    def outcome_name(self) -> str:
+        """The outcome in a sentence: its label, or its column's name when
+        the export calls a count revenue."""
+        return self.outcome_column if outcomes.says_count(self) == "column" else self.outcome
+
+    def per_unit(self, v: float) -> str:
+        """A return per unit of spend, in a sentence: a count's needs three digits."""
+        return three_digits(v) if outcomes.says_count(self) else f"{v:.2f}"
 
     def _net_note(self, extra: float) -> str:
         """What a change in total spend means for the figures beside it."""
@@ -1277,9 +1310,11 @@ class MMMResults:
         more = "more" if extra > 0 else "less"
         said = f"This budget spends {amount} {more} than now. "
         if not self.money_outcome:
-            return said + (f"The model's outcome is \"{self.outcome}\", which isn't recorded as revenue, "
-                           "so the spend can't be taken off it: total_change is the change in "
-                           f"{self.outcome} before counting the spend.")
+            why = (f"The model was exported as revenue, but its outcome column, {self.outcome_column}, {outcomes.LOOKS}"
+                   if outcomes.says_count(self) == "column" else
+                   f"The model's outcome is \"{self.outcome}\", which isn't recorded as revenue")
+            return said + (f"{why}, so the spend can't be taken off it: total_change is the change in "
+                           f"{self.outcome_name} before counting the spend.")
         key = "models_with_net_gain" if self.model_selection else "probability_net_positive"
         if extra > 0:
             said += ("total_change is the extra revenue before that spend is taken off; net_change is "
@@ -1622,8 +1657,8 @@ class MMMResults:
                                                       "it under."))
             elif extra and not self.money_outcome:
                 result["optimizer"]["net_warning"] = (
-                    f"min_prob_gain counts a gain in {self.outcome} before the change in spend, which can't "
-                    f"be taken off {self.outcome}.")
+                    f"min_prob_gain counts a gain in {self.outcome_name} before the change in spend, which can't "
+                    f"be taken off {self.outcome_name}.")
         # What no channel may take is the limits' doing, not the floor's.
         unspent = min(unspent, sum(max(hi[n] - plan[n], 0.0) for n in names))
         if unspent > step:

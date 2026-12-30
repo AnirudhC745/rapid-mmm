@@ -222,10 +222,83 @@ have the details. All data in the repo is synthetic.
     currency wasn't kept.
 
   If your amounts aren't in dollars, export every model of a report again, with
-  `--config` and its fit config. They don't need a new fit. If the fit had an
-  `--outcome` or a `--model-name`, give the same ones: without them the export
-  says `revenue` and the engine's own name, and a model of orders is then read
-  as one of money.
+  `--config` and its fit config. They don't need a new fit. If you gave the fit
+  an `--outcome` or a `--model-name`, give the same ones. An export that replaces
+  one from the same fit keeps both by itself.
+
+  Two gaps wait for 0.13. `rapid-mmm check` can name a currency that the models
+  won't have ([issue 157](https://github.com/dataloton/rapid-mmm/issues/157)),
+  and a model with no currency is compared as if it had another one
+  ([issue 158](https://github.com/dataloton/rapid-mmm/issues/158)).
+- **Exports, the dashboard and the budget tools no longer take a count, such as
+  orders, for money**
+  ([issue 152](https://github.com/dataloton/rapid-mmm/issues/152)). From 0.9.0
+  to 0.12.3, hb, PyMC-Marketing, Robyn and the ARIMA benchmark exported every
+  outcome as revenue unless `--outcome` said otherwise. From 0.12.0 the budget
+  tools then took the spend off the orders. The dashboard gave orders a currency
+  and compared them with the spend, even when the label was right.
+  - They now read the outcome from its column's name, in every fit and export.
+    `orders` and `Commandes` are counts. `revenue`, `order_amount` and
+    `Chiffre d'affaires` are money. A name that doesn't say, such as `sales` or
+    `order_total`, is still exported as money, and a line says so and how to
+    change it. `--outcome` always wins.
+  - Meridian still goes by the `kpi_type` in its config. When that makes revenue
+    of a column such as `orders`, the fit says so before it starts, and a
+    scheduled refresh repeats it in its summary.
+  - For a count, only spend has a currency on the dashboard. The page calls the
+    outcome by its column's name, gives its returns three digits, and no longer
+    says whether spend pays back: the models don't know what an order is worth.
+  - An older export that says `revenue` for a column of orders is read as a count
+    too, by the dashboard and the budget tools. They find the column in the files
+    its fit left: `data_profile.json`, from 0.12.2, or the fit config beside the
+    export, where `init` puts it. A Meridian export needs its config there: with
+    `"non_revenue"` and a price for each order (`revenue_per_kpi`), its results are
+    in revenue. The page has a note, the command that builds it says how to settle
+    it, and `net_note` says why no spend is taken off.
+  - A Meridian model fitted on orders as revenue can't be compared with a model of
+    orders or of revenue, since Meridian gave the orders the default priors of
+    money. The dashboard, `compare_models` and the budget tools say so, and call
+    its outcome "orders fitted as revenue".
+  - Each export records its outcome column, and whether someone chose the label.
+    One that replaces an export from the same fit keeps an outcome and a model
+    name that someone gave.
+  - A scheduled refresh repeats an outcome only when someone gave it, to the fit
+    or to a later export. A schedule you already have does the same from its next
+    refresh.
+  - The same names decide which tests calibrate a model. A test that counted
+    `Commandes` was used for a model of `Chiffre d'affaires`, with a note, and is
+    now left out. `sign_ups`, `inscriptions` and `reservations` are counts too.
+  - From 0.12.0, `init` took amounts such as `order_amount` and `customer_spend`
+    for counts. If it did for you, set `"kpi_type"` to `"revenue"` in
+    `meridian.json` and export the other models again with `--outcome revenue`.
+
+  If your outcome is a count, export each model again. Until then, an AI app that
+  asks for a model's summary is still told it is revenue, and the spend is still
+  taken off it when the files above aren't there. No new fit is needed, except for
+  Meridian when its config has no `kpi_type` or says `"revenue"`: set it to
+  `"non_revenue"` and fit it again. A column such as `bookings` can hold money.
+  An export from before 0.12.4 doesn't record that you chose `--outcome revenue`
+  for it, so export it once more with that option.
+
+  In a Meridian config, `"revenue"` settles nothing for a name that `init`
+  couldn't read before 0.12.4, such as `sign_ups`, `Commandes`, `Inscriptions` or
+  `Réservations`: `init` wrote it there by itself. If such a column does hold
+  money, rename it in the data file, then run `rapid-mmm init` and the fit again.
+  No client report is built until then.
+  [The rule](docs/engines.md#the-outcome-money-or-a-count).
+- **A scheduled refresh builds no client report for a count**
+  ([issue 153](https://github.com/dataloton/rapid-mmm/issues/153)). The report is
+  written for money, and called orders revenue. The refresh now skips it, still
+  builds the dashboard, and says in its summary that it skipped the report and
+  why.
+- **Meridian can be fitted on a count with the config `init` writes**
+  ([issue 169](https://github.com/dataloton/rapid-mmm/issues/169)). From 0.12.0
+  to 0.12.3, `init` wrote `"kpi_type": "non-revenue"`. Meridian spells it
+  `non_revenue` and stopped on the other. `init` now writes Meridian's spelling,
+  and a config with the old one works as it is. The `kpi_type` of a test listed
+  under `calibration` had the same fault from 0.9.0. Meridian itself takes no
+  test for a model of a count unless its config also names a `revenue_per_kpi`
+  column ([issue 170](https://github.com/dataloton/rapid-mmm/issues/170)).
 - **Health, the dashboard and AI apps work before every engine is fitted**
   ([issue 146](https://github.com/dataloton/rapid-mmm/issues/146)). `init` lists
   four engines in `models.json`, and all three stopped at the first one with no
@@ -237,13 +310,15 @@ have the details. All data in the repo is synthetic.
   was missing from every region, the data check also said "Every geo has every
   week". On national data it counted the gap twice. The weeks missing from
   every region are now one finding, and the weeks that only some regions lack
-  are another.
+  are another. By region, a week with a wrong date still gives two
+  ([issue 159](https://github.com/dataloton/rapid-mmm/issues/159)).
 - **`rapid-mmm check` stops on a region the file doesn't have**
   ([issue 116](https://github.com/dataloton/rapid-mmm/issues/116)). A misspelled
   region in `exclude_geo_weeks`, `event_geo_weeks` or a test showed up only when
   the fit refused it. The check now says "not ready" and names it. The grades
   don't change, since nothing is wrong with the data.
-- **A Robyn fit stops before R starts on a column name Robyn can't use,** such
+- **A Robyn fit stops before R starts on a column name Robyn can't use**
+  ([issue 155](https://github.com/dataloton/rapid-mmm/issues/155)), such
   as `Dépenses TV` or `Chiffre d'affaires`. It takes only letters (accents are
   fine), digits, dots and underscores, with a letter first. A space used to end
   in an R error. An apostrophe or a hyphen ended in one that blamed the dates,
@@ -265,8 +340,8 @@ have the details. All data in the repo is synthetic.
   writes it to its `summary.txt`. [The rules](docs/data_requirements.md), and
   [what they can miss](docs/commands.md#what-the-check-can-miss).
 - **`rapid-mmm init` knows common French column names,** such as `Semaine`,
-  `Région`, `Chiffre d'affaires` and `Dépenses TV`, and names that last channel
-  `TV`. If you set up such a file before, run `init` with
+  `Région`, `Chiffre d'affaires`, `Commandes` and `Dépenses TV`, and names that
+  last channel `TV`. If you set up such a file before, run `init` with
   `--channels "Dépenses TV=Dépenses TV"` to keep the name your tests and earlier
   fits use.
 
@@ -274,13 +349,15 @@ have the details. All data in the repo is synthetic.
 
 - **The data check runs before every fit,** in every engine and in the ARIMA
   benchmark, and a problem it blocks on stops the fit. It took about 1.4
-  seconds on business F. To fit anyway on a short history, on weeks with an
-  outcome of zero, on one very large week of spend, or (PyMC-Marketing only)
-  with a channel that has no spend, add `--skip-check "<reason>"`. The reason
-  is saved with the model and shown, as you typed it, on the report's model
-  health slide and the dashboard, and the model is at best "Usable with
-  caution". Nothing gets past a file the engines can't read right, such as one
-  with negative spend.
+  seconds on business F. The full check, `rapid-mmm check`, can take minutes
+  with more than 12 channels
+  ([issue 156](https://github.com/dataloton/rapid-mmm/issues/156)). To fit
+  anyway on a short history, on weeks with an outcome of zero, on one very large
+  week of spend, or (PyMC-Marketing only) with a channel that has no spend, add
+  `--skip-check "<reason>"`. The reason is saved with the model and shown, as you
+  typed it, on the report's model health slide and the dashboard, and the model
+  is at best "Usable with caution". Nothing gets past a file the engines can't
+  read right, such as one with negative spend.
 - **`rapid-mmm schedule add --skip-check` takes a reason too,** and gives it
   to every fit. A schedule set up with the old flag stops before fitting and
   says how to set it up again with a reason.

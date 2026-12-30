@@ -1713,6 +1713,68 @@ Every fit and export gets its currency from `currencies.for_command`. When
 other wrong, with nothing said.
 
 My first advice for an older report was "export it again with `--config`", and I
-had tried it only on models of revenue. An export's `--outcome` is `revenue`
-unless you give another, so a model of orders came back as one of money. Try a
+had tried it only on models of revenue. An export's `--outcome` was `revenue`
+unless you gave another, so a model of orders came back as one of money. Try a
 repair on a fit that used every option before you tell anyone to make it.
+
+I made the same mistake the same day, with "rename the column in the data file
+and in the config, then fit again". That works on national data. By region,
+Meridian reads a copy of the file that `init` made, and the fit stops on a column
+the copy doesn't have. Try a repair on both kinds of data too.
+
+## A label that nobody had chosen
+
+*2026-12-29 · v0.12.4.* hb, PyMC-Marketing, Robyn and the no-media benchmark
+wrote `"outcome": "revenue"` into every export unless `--outcome` said
+otherwise. `init` knew that `orders` is a count, and so did the rule that
+matches a test with a model. The exports never asked.
+
+They do now (`outcomes.record`). But the old label had been copied by then:
+`rapid-mmm schedule add` took it from the last export and put
+`--outcome revenue` in its fit commands. An option wins over the column's name,
+so every refresh would have gone back to revenue, as if someone had chosen it.
+
+An export therefore says where its label came from (`outcome_from`), and only
+a person's choice is repeated. Three places could have recorded one that nobody
+made, or lost one:
+
+- **The schedule's copy.** A schedule made before 0.12.4 loses it when it runs.
+  My first fix dropped too much: someone who then exported again with
+  `--outcome revenue` had that choice dropped at the next refresh. The refresh
+  now takes it from the export in place.
+- **The commands `init` prints.** Told that `bookings` is money, it printed no
+  `--outcome`, since revenue was the default. The fit would now read the name
+  and say `kpi`, so the command carries the answer.
+- **A Meridian config.** I took every `kpi_type` for a choice, and two aren't.
+  `init` couldn't read `sign_ups` or `Commandes` before 0.12.4 and wrote
+  `"revenue"` by itself. And one changed after the fit says what the next fit
+  will be, not what this one was. My first rule doubted `init`'s own line only
+  in an export from before 0.12.4, so a refresh that fitted the model again
+  would have recorded it as somebody's choice.
+
+When a default starts to depend on the data, find every place that stored the
+old one.
+
+The rule that reads such an export first lived in the dashboard. The same file
+was then a count on the page and money in the budget tools, which took the spend
+off it. A rule about what a file means belongs where the file is loaded:
+`MMMResults.load` now finds the column, and `money_outcome` asks the rule.
+
+It found the column in the config beside the export, which is today's config.
+After `init` had run again in that folder for orders, an old export of revenue
+read as a count. `data_profile.json` holds the column the fit used, so that comes
+first now, and a config that names another column is ignored
+(`outcomes.recorded`). What a fit wrote about itself stays true. A file beside it
+can have moved on.
+
+For Meridian the column wasn't enough either. With `"non_revenue"` and a
+`revenue_per_kpi` column in its config, the results of a model of orders are in
+revenue, and the profile still says `orders`. My fix would have shown $780k of
+revenue as 780k orders. A Meridian export now keeps its label until its own config
+is found.
+
+`every_model` writes one answer for models that share a label. A Meridian model of
+orders fitted as revenue shared one with a model of revenue. The answer then went
+by whichever came first, or stopped on a figure the other didn't have. That model
+is now compared as "orders fitted as revenue" (`outcomes.label_of`). A label that
+things are compared by has to say everything they are compared on.

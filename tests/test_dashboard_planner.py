@@ -45,7 +45,8 @@ def test_todays_spend_shows_no_net_figure(node, models, tmp_path):
     assert "After the extra spend" not in text and "P(gain after spend)" not in text
 
 
-def test_an_outcome_that_isnt_money_says_spend_cant_be_taken_off(node, models, tmp_path):
-    r = replace(models["meridian"], outcome="orders")
+@pytest.mark.parametrize("outcome, why", [("orders", "is a count"), ("sales", "isn't recorded as revenue")])
+def test_an_outcome_that_isnt_money_says_spend_cant_be_taken_off(node, models, tmp_path, outcome, why):
+    r = replace(models["meridian"], outcome=outcome)
     text = planner(node, tmp_path, r, {"tv": r.channels["tv"].spend + 50_000})
-    assert "isn't recorded as revenue" in text and "After the extra spend" not in text
+    assert f"The outcome {why}, so the spend can't be taken off it." in text and "After the extra spend" not in text

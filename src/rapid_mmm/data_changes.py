@@ -1,9 +1,10 @@
 """Keyed fingerprints of the data a model was fitted on (0.12.2).
 
 Every fit command writes ``data_profile.json`` beside its export, so a later
-version can say which weeks and channels have changed since. Nothing reads
-it yet. It holds names (weeks, regions, channels, columns) and fingerprints,
-and no figure from the data.
+version can say which weeks and channels have changed since. So far only the
+outcome's column is read, for an export made before 0.12.4
+(``outcomes.recorded``). It holds names (weeks, regions, channels, columns)
+and fingerprints, and no figure from the data.
 
 A plain hash of one number can be guessed: with one national region, someone
 holding the export could try likely amounts until one matched. So the

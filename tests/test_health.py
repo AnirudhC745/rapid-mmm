@@ -349,8 +349,8 @@ CSV_3_WEEKS = ("date,geo,tv_spend,revenue\n2026-01-05,a,100,1\n2026-01-12,a,0,1\
 
 def test_meridian_reexport_from_a_saved_model_keeps_fit_only_fields(tmp_path, monkeypatch):
     """rapid-mmm-export --model model.binpb re-exports without refitting; the
-    calibration record, registry stamp and fingerprint carry forward, and
-    --config adds the training weeks' spend range."""
+    model's name, calibration record, registry stamp and fingerprint carry
+    forward, and --config adds the training weeks' spend range."""
     from rapid_mmm import meridian_export as mx
     from rapid_mmm.export_common import data_fingerprint
 
@@ -366,10 +366,10 @@ def test_meridian_reexport_from_a_saved_model_keeps_fit_only_fields(tmp_path, mo
 
     loaded = SimpleNamespace(input_data=SimpleNamespace(geo=SimpleNamespace(values=["a"])))
 
-    def fake_export(mmm, args, calibration_tests=None):
+    def fake_export(mmm, args, calibration_tests=None, config=None):
         assert mmm is loaded and calibration_tests is None
         (out / "model_info.json").write_text(json.dumps(
-            {"model_name": "new", "calibration": {"channels": {}},
+            {"model_name": args.model_name or "meridian-mmm", "calibration": {"channels": {}},
              "health": {"divergences": 3, "draws": 2000}}), encoding="utf-8")
 
     monkeypatch.setattr(mx, "load_model", lambda p: loaded)
@@ -381,7 +381,7 @@ def test_meridian_reexport_from_a_saved_model_keeps_fit_only_fields(tmp_path, mo
     mx.main_export(["--model", "model.binpb", "--out", str(out), "--config",
                     str(tmp_path / "cfg.json")])
     info = json.loads((out / "model_info.json").read_text(encoding="utf-8"))
-    assert info["model_name"] == "new" and info["health"]["divergences"] == 3
+    assert info["model_name"] == "old" and info["health"]["divergences"] == 3      # no --model-name was given
     assert info["calibration_experiments"] == previous["calibration_experiments"]
     assert info["calibration"] == previous["calibration"]
     assert info["data_fingerprint"] == fp                          # the original is kept

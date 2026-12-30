@@ -37,10 +37,10 @@ import warnings as _warnings
 from collections import defaultdict
 from pathlib import Path
 
-from . import currencies, data_check, data_file
+from . import currencies, data_check, data_file, outcomes
 from .errors import (InternalError, MissingExtra, UserRuntimeError, UserValueError,
                      missing_extra)
-from .export_common import data_fingerprint, fit_stats, parse_holdout
+from .export_common import data_fingerprint, fit_stats, parse_holdout, say
 from .i18n import capped
 from .textfiles import open_text, write_text
 
@@ -336,14 +336,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--config", required=True, help="the same JSON fit config as the MMMs")
     p.add_argument("--out", required=True, help="folder to write the benchmark to")
     p.add_argument("--model-name", default="arima-benchmark")
-    p.add_argument("--outcome", default="revenue")
+    p.add_argument("--outcome", help=outcomes.HELP)
     p.add_argument("--currency", default="", help=currencies.HELP)
     data_check.add_arguments(p)
     args = p.parse_args(argv)
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
     args.currency = currencies.for_command(args, config)
     checked = data_check.for_command(args, config, "arima", "rapid-mmm-benchmark-arima")
-    export = run(config, args.model_name, args.outcome, args.currency)
+    outcome = outcomes.record(args.outcome, config.get("target_column"))
+    export = run(config, args.model_name, outcome["outcome"], args.currency)
+    export["model_info"].update(outcome)
     if checked:
         export["model_info"]["data_check"] = checked
     note = export["model_info"]["notes"].get("holdout")
@@ -359,6 +361,7 @@ def main(argv: list[str] | None = None) -> None:
     if info["notes"].get("convergence"):
         print(info["notes"]["convergence"])
     print(f"Wrote benchmark to {out}")
+    say(outcomes.note(info, "forecast", "run this again with --outcome kpi."))
 
 
 if __name__ == "__main__":

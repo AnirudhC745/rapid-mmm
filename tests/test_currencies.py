@@ -3,104 +3,17 @@ names none, and a stop when the two differ (issue 144). Each engine's own
 commands run here, with only its modelling library stood in for."""
 
 import json
-import shutil
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("pandas")
 
-from rapid_mmm import (arima_benchmark, currencies, data_check, export_common, hb_export, i18n, meridian_export,
-                       pymc_export, robyn_export)
+from engine_commands import ENGINES, FITS, engine_free, info, model_of, project  # noqa: F401  (a fixture)
+from rapid_mmm import currencies, hb_export, i18n
 from rapid_mmm.diagnose import checks
 from rapid_mmm.errors import UserValueError
 from rapid_mmm.export_common import carry_forward
 from rapid_mmm.results import MMMResults
-from weekly_files import as_csv, config, meridian_config, regional
-
-ENGINES = {"hb": hb_export, "pymc": pymc_export, "meridian": meridian_export, "robyn": robyn_export}
-FITS = {**{engine: module.main_fit for engine, module in ENGINES.items()}, "arima": arima_benchmark.main}
-ROBYN = Path(__file__).parent / "fixtures" / "robyn_3_12_1"
-GEOS = sorted({r["geo"] for r in regional()})
-
-
-def project(folder: Path, engine: str, **named) -> Path:
-    """Business F's file and an engine's config, naming its currency as ``named`` does."""
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "weekly.csv").write_text(as_csv(regional()), encoding="utf-8")
-    made = (meridian_config if engine == "meridian" else config)(folder / "weekly.csv", True)
-    del made["currency"]
-    path = folder / "fit.json"
-    path.write_text(json.dumps({**made, **named}), encoding="utf-8")
-    return path
-
-
-def numbers(csv_path, currency: str = "", model_name: str = "m", outcome: str = "revenue", **_) -> dict:
-    """An export with the currency, name and outcome its engine's `extract` was given."""
-    row = {"channel": "tv", "spend": 1.0, "incremental_outcome": 1.0, "roi": 1.0, "mroi": 1.0}
-    return {"model_info": {"model_name": model_name, "engine": "e", "outcome": outcome, "currency": currency,
-                           "period": "2025-01-06/2025-12-29", "baseline_outcome": 1.0, "total_outcome": 2.0,
-                           "data_fingerprint": export_common.data_fingerprint(csv_path)},
-            "channel_summary": [row],
-            "response_curves": [{"channel": "tv", "spend": s, "incremental_outcome": s} for s in (0.0, 1.0)]}
-
-
-@pytest.fixture
-def engine_free(tmp_path, monkeypatch):
-    """The modelling libraries' part of each command: the fit, the saved
-    model and the figures taken from it. The rest is the commands' own, less
-    the data check, which only records here the currency it was given."""
-    csv_path, checked = tmp_path / "weekly.csv", []
-    monkeypatch.setattr(data_check, "before_fit", lambda *a, **k: checked.append(k["currency"]))
-    monkeypatch.setenv("MMM_RUNS", "off")
-    monkeypatch.setattr("rapid_mmm.checkout.require_checkout", lambda *a: None)
-    monkeypatch.setattr("rapid_mmm.priors.record_trial", lambda *a, **k: None)
-    mmm = SimpleNamespace(input_data=SimpleNamespace(geo=SimpleNamespace(values=GEOS)))
-
-    def saved(mmm, out):
-        path = Path(out) / "model.file"
-        path.write_bytes(b"x")
-        return path
-
-    def hb_fit(cfg, model_dir, base):
-        Path(model_dir).mkdir(parents=True)
-        (Path(model_dir) / "meta.json").write_text(json.dumps({"config": cfg}), encoding="utf-8")
-
-    def robyn_fit(cfg, model_dir, *a):
-        shutil.copytree(ROBYN, model_dir)
-        return robyn_export.load_saved(model_dir)
-    for module in (hb_export, pymc_export, meridian_export):
-        monkeypatch.setattr(module, "require_extra", lambda *a: None)
-        monkeypatch.setattr(module, "extract", lambda *a, **k: numbers(csv_path, **k))
-    for module in (pymc_export, meridian_export):
-        monkeypatch.setattr(module, "fit", lambda cfg: mmm)
-        monkeypatch.setattr(module, "save_model", saved)
-        monkeypatch.setattr(module, "load_model", lambda path: mmm)
-    monkeypatch.setattr(pymc_export, "fitted_regions", lambda *a: GEOS)
-    for name in ("write_prior_check", "prior_check_report", "_save_prior_check", "_record_trial"):
-        monkeypatch.setattr(pymc_export, name, lambda *a: None)
-    monkeypatch.setattr(hb_export, "fit", hb_fit)
-    monkeypatch.setattr(hb_export, "load_saved", lambda d: ({}, None, json.loads(
-        (Path(d) / "meta.json").read_text(encoding="utf-8")), {}))
-    monkeypatch.setattr(hb_export, "prior_roi", lambda *a: {})
-    monkeypatch.setattr(hb_export, "write_prior_check", lambda *a: None)
-    monkeypatch.setattr(robyn_export, "fit", robyn_fit)
-    monkeypatch.setattr(arima_benchmark, "_sm", lambda: (None, None, None, "0"))
-    monkeypatch.setattr(arima_benchmark, "fit_forecast", lambda series, use_exog: {
-        "label": "ARIMA", "exog": [], "order": [1, 0, 0], "seasonal_order": [0, 0, 0, 0], "aic": 1.0, "n_fits": 1,
-        "n_failed": 0, "train_fitted": series["y"][:series["n_train"]],
-        **{k: series["y"][series["n_train"]:] for k in ("forecast", "lower", "upper")}})
-    return checked
-
-
-def info(out: Path) -> dict:
-    return json.loads((out / "model_info.json").read_text(encoding="utf-8"))
-
-
-def model_of(engine: str, out: Path) -> Path:
-    return out / {"hb": "hb_model", "robyn": "robyn_model"}.get(engine, "model.file")
-
 
 # ------------------------------------------------------------------ the fits
 

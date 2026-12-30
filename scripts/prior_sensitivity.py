@@ -23,6 +23,7 @@ import sys
 import time
 from pathlib import Path
 
+from rapid_mmm import outcomes
 from rapid_mmm import prior_sensitivity as ps
 from rapid_mmm.textfiles import write_text
 
@@ -58,9 +59,10 @@ def _fit(business: Path, engine: str, name: str, cfg: dict, label: str) -> tuple
     write_text(cfg_path, json.dumps(cfg, indent=2) + "\n")
     out = business / ps.FOLDER / name
     info = json.loads((business / ORIGINAL[engine] / "model_info.json").read_text(encoding="utf-8"))
+    outcome = outcomes.given(info)
     argv = ["--config", str(cfg_path), "--out", str(out),
             "--model-name", f"{info['model_name']} ({label})",
-            "--currency", info.get("currency") or "", "--outcome", info.get("outcome") or "revenue"]
+            "--currency", info.get("currency") or "", *(["--outcome", outcome] if outcome else [])]
     start = time.perf_counter()
     if engine == "hb":
         from rapid_mmm.hb_export import main_fit

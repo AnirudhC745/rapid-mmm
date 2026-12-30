@@ -646,24 +646,28 @@ def init_on(tmp_path, name, *extra) -> tuple[str, str]:
     return cfg["kpi_type"], text
 
 
-@pytest.mark.parametrize("name", ["orders", "conversions"])
+def told(text) -> list[str]:
+    """What each engine's fit command gives as --outcome: Meridian, PyMC-Marketing, Robyn, hb."""
+    return [line.partition(" --outcome ")[2] for line in text.splitlines() if "rapid-mmm-fit" in line]
+
+
+@pytest.mark.parametrize("name", ["orders", "conversions", "Commandes"])
 def test_an_outcome_that_counts_things_isnt_read_as_revenue(tmp_path, name):
     kpi, text = init_on(tmp_path, name)
-    assert kpi == "non-revenue"
+    assert kpi == "non_revenue"                      # as Meridian spells it: it refuses "non-revenue"
     assert f"{name} is read as a count" in text and "--kpi-type revenue" in text
-    fits = [ln for ln in text.splitlines() if "rapid-mmm-fit" in ln]
-    # One name for all four, or their answers can't be compared: Meridian's export says kpi.
-    assert [("--outcome kpi" in ln) for ln in fits] == [False, True, True, True]
+    # The fits read the same from the column's name, so all four models get one label (test_outcomes runs them).
+    assert told(text) == ["", "", "", ""]
 
 
 def test_a_revenue_outcome_says_so_and_fits_as_before(tmp_path):
     kpi, text = init_on(tmp_path, "revenue")
-    assert kpi == "revenue" and "revenue is read as money" in text and "--outcome kpi" not in text
+    assert kpi == "revenue" and "revenue is read as money" in text and told(text) == ["", "", "", ""]
 
 
 def test_a_name_that_could_be_either_is_said(tmp_path):
     kpi, text = init_on(tmp_path, "sales")
-    assert kpi == "revenue"
+    assert kpi == "revenue" and told(text) == ["", "", "", ""]
     assert "sales doesn't say whether it is money or a count" in text and "--kpi-type non-revenue" in text
 
 
@@ -731,6 +735,9 @@ def test_french_names_are_suggested_too():
     # Accents written as marks of their own (macOS), and a curly apostrophe.
     apart = unicodedata.normalize("NFD", "Période")
     assert roles(apart, "Chiffre d\u2019affaires", "Ventes") == (apart, "Chiffre d\u2019affaires", None, None, [], [])
+    # Commandes is an outcome too, after a name for money.
+    assert [roles("Semaine", *names)[1] for names in (["Commandes"], ["Commandes", "Ventes"], ["Commandes", "CA"])] == [
+        "Commandes", "Ventes", "CA"]
     # An English name comes first, and neither a rate, another cost, a total nor a plain "Dépenses" is a channel.
     assert roles("Semaine", "week", "Ventes", "revenue", "Coût par clic", "Coût des ventes", "Coût d'acquisition",
                  "Dépenses totales", "Total dépenses", "Dépenses média totales", "Dépenses", "Dépenses (€)",
@@ -832,6 +839,20 @@ def test_a_competitor_set_as_media_is_said_even_where_the_check_cant_run(retail,
 
 
 def test_the_kpi_type_given_wins(tmp_path):
-    assert init_on(tmp_path, "orders", "--kpi-type", "revenue")[0] == "revenue"
+    kpi, text = init_on(tmp_path, "orders", "--kpi-type", "revenue")
+    assert kpi == "revenue" and told(text) == ["", "revenue", "revenue", "revenue"]
+    assert "The outcome orders is read as money, as --kpi-type revenue says." in text and "rename the column" not in text
     kpi, text = init_on(tmp_path, "sales", "--kpi-type", "non-revenue")
-    assert kpi == "non-revenue" and "doesn't say" not in text
+    assert kpi == "non_revenue" and "doesn't say" not in text and told(text) == ["", "kpi", "kpi", "kpi"]
+    assert "The outcome sales is read as a count, not money, as --kpi-type non-revenue says." in text
+
+
+def test_money_under_a_name_that_meridians_config_cant_settle(tmp_path):
+    """init wrote revenue for Commandes by itself before 0.12.4, so there that
+    line shows no choice, and the other engines' --outcome does."""
+    kpi, text = init_on(tmp_path, "Commandes", "--kpi-type", "revenue")
+    assert kpi == "revenue" and told(text) == ["", "revenue", "revenue", "revenue"]
+    assert ("The outcome Commandes is read as money, as --kpi-type revenue says. If you fit Meridian, rename the column "
+            "in the file and run this again first: its name looks like a count, and no client report is built until "
+            "then.") in text
+    assert "rename the column" not in init_on(tmp_path, "Inscriptions", "--kpi-type", "non-revenue")[1]

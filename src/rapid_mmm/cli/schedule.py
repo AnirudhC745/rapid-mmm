@@ -29,7 +29,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from .. import currencies, data_check, errors
+from .. import currencies, data_check, errors, outcomes
 from ..errors import UserFacingError, UserFileNotFoundError, UserRuntimeError, UserValueError
 from ..textfiles import write_text
 from . import connect, refresh, schedulers
@@ -263,13 +263,13 @@ def complete(fit: dict, envs: dict[str, Path], extra: dict[str, list[str]], fold
             why="a refresh watches that file for changes.",
             next_step="give a fit config, as rapid-mmm init writes it.")
     info = _read(Path(fit["out"]) / "model_info.json", "the export's")
-    told = {flag: str(info[key]) for flag, key in (
-        ("--outcome", "outcome"), ("--currency", "currency"), ("--model-name", "model_name"))
-        if info.get(key) and not (flag == "--outcome" and fit["engine"] == "meridian")}
+    outcome = "" if fit["engine"] == "meridian" else outcomes.given(info)       # only one someone chose (issue 152)
+    told = {flag: str(value) for flag, value in (
+        ("--outcome", outcome), ("--currency", info.get("currency")), ("--model-name", info.get("model_name"))) if value}
     named, last = currencies.of_config(config), currencies.code(info.get("currency"))
     if named and last and named.upper() != last.upper():
         name = Path(fit["config"]).name
-        # An export takes these from its options only: without them it says "revenue" and the engine's own name.
+        # An export keeps these from the one it replaces only when it can tell that both are of the same fit.
         again = " and ".join(f'{flag} "{told[flag]}"' for flag in ("--outcome", "--model-name") if flag in told)
         raise UserValueError(
             what=f"the last {fit['engine']} export is in {last}, but {name} says {named}.",
@@ -430,8 +430,12 @@ def add(argv: list[str]) -> int:
     if reason:              # each fit checks its own data, and saves the reason if it was needed
         fits = [{**f, "args": [*f["args"], f"{data_check.OPTION}={reason}"]} for f in fits]
     run_file = Path(a.run).resolve() if a.run else None
+    skipped = None
     if run_file:
         check_run(run_file, fits)
+        skipped = refresh.no_report(run_file, name)
+        if skipped:                         # the run file stays: the grades need it, and so will the report
+            left_out.append(skipped[1])
     else:
         left_out.append("the client report (it needs a run file: add --run report.json)")
 
@@ -444,7 +448,8 @@ def add(argv: list[str]) -> int:
             why="the name comes from the folder's name, and these two share it.",
             next_step="give this one its own name with --name. Nothing was changed.")
     out = Path(a.out).resolve()
-    spec = {"version": 1, "name": name, "folder": str(folder), "cron": cron, "models": str(models), "fits": fits,
+    # Version 2 (0.12.4): --outcome is in a fit's arguments only when someone chose it.
+    spec = {"version": 2, "name": name, "folder": str(folder), "cron": cron, "models": str(models), "fits": fits,
             "run": str(run_file) if run_file else None, "out": str(out), "check_data": not reason,
             "env": kept_settings()}
     command = [python(), "-P", "-m", schedulers.MODULE, "run", str(spec_file)]
@@ -470,10 +475,12 @@ def add(argv: list[str]) -> int:
     if not {f["out"] for f in fits} <= set((done.get("success") or {}).get("fits") or {}):
         print("The first refresh fits every model, since there is no earlier one to compare the data with.")
     print("Every time, it rebuilds:")
-    if run_file:
+    if run_file and not skipped:
         for kind in REPORT_FORMATS:
             print(f"    {out / 'report' / f'report.{kind}'}, from {run_file}")
     print(f"    {out / 'dashboard' / 'index.html'}")
+    if skipped:
+        print(skipped[0])
     print(f"Each run's log and summary go in: {home / 'runs'}")
     print(f"\n{sched.label}, {sched.where}, now:")
     print(_indent(now or "(not there)"))
@@ -606,11 +613,12 @@ def run_now(argv: list[str]) -> int:
     path = find(a.name)
     spec = _read(path, "the schedule")
     summary = refresh.refresh(path, force=a.force)
+    left_out = _read(path.parent / "state.json", "the state")["last_run"].get("left_out")
     out = Path(spec["out"])
-    made = [("Report", out / "report" / "report.pdf")] if spec.get("run") else []
+    made = [("Report", out / "report" / "report.pdf")] if spec.get("run") and not left_out else []
     print()
     print(end_block([*made, ("Dashboard", out / "dashboard" / "index.html"), ("What refreshed", summary)],
-                    "open the report" if made else "open the dashboard"))
+                    "open the report" if made else "open the dashboard", left_out=[left_out] if left_out else []))
     return 0
 
 

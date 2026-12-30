@@ -5,7 +5,8 @@
 2. Where it changed: rebuild the copies `rapid-mmm init` derived from it,
    check the data, and run each fit command into a work folder.
 3. Put the new models in place, grade them if the run file has grades, and
-   build the report and the dashboard.
+   build the report and the dashboard. The report is skipped, and the
+   summary says so, when the outcome is a count (issue 153).
 
 Only a refresh that gets to the end keeps anything. Every change to a live
 file goes through `Undo`, which records it on disk first, so a failure puts
@@ -31,7 +32,7 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
-from .. import derived_data, errors
+from .. import derived_data, errors, i18n, outcomes
 from ..data_check import OPTION as SKIP_CHECK
 from ..data_check import PAST as PAST_CHECK
 from ..data_check import WARNS as DATA_WARNS
@@ -105,6 +106,52 @@ def regrade(run_file: Path, work: Path) -> dict[Path, bytes]:
             target.with_name(f"{target.stem}_summary.md"): (work / "grades_summary.md").read_bytes()}
 
 
+def no_report(run_file: Path, name: str) -> tuple[str, str] | None:
+    """Why there is no client report of this run file's models, or None when
+    there is one: (the summary's line, the same in a few words). The report is
+    written for money and can't show a count, by the rule it shares with this
+    and the dashboard (`outcomes.says_count`, issue 153)."""
+    from ..report.data import read_json
+    root = run_file.parent
+
+    def read(path: Path):                  # the report's reader, which refuses truth files
+        return read_json(path, root)
+    run = read(run_file)
+    models = {key: outcomes.Recorded.read(root / spec["export"], read) for key, spec in run["models"].items()}
+    configs = outcomes.run_configs(run, root, read)
+    counted = outcomes.counts(models, configs)
+    if not counted:
+        return None
+    one = len(counted) == 1
+    called = next(filter(None, (outcomes.name_of(models[key], configs.get(key)) for key in counted)), "")
+    if "label" in counted.values():
+        short = f"the outcome{f', {called},' if called else ''} is a count"
+        what = f"The outcome of {i18n.join(counted)} ({called or 'kpi'}) is a count"
+    else:
+        short = f"the outcome, {called}, looks like a count"
+        what = (f'{i18n.join(counted)} {"is" if one else "are"} exported as "revenue", but '
+                f'{"its" if one else "their"} outcome column, {called}, looks like a count')
+    # Meridian's config says it. One fitted as a count needs a new fit; one that says revenue only has to record it.
+    meridian = [key for key in counted if "meridian" in models[key].engine.lower()]
+    others = [key for key in counted if key not in meridian]
+    fitted_as_count = any(counted[key] == "label" for key in meridian)
+    again = f"then run: rapid-mmm schedule run {name} --force"
+    if any(outcomes.misread(outcomes.column_of(models[key], configs.get(key))) for key in meridian):
+        # Its config can't say that such a column is money: init wrote "revenue" there by itself. Another name can.
+        money = "If it is money, rename the column in the data file and in every config" + (
+            ', and set "kpi_type" to "revenue" in Meridian\'s.' if fitted_as_count else
+            f'. If not, set "kpi_type" to "non_revenue" in Meridian\'s config, {again}')
+    else:
+        in_config = 'set "kpi_type" to "revenue" in its config' + (
+            f", {again}" if fitted_as_count else " and export it again with --config.")
+        money = f"If it is money, export {i18n.join(others)} again with --outcome revenue." if others else (
+            f"If it is money, {in_config}")
+        if others and meridian:
+            money += f" For Meridian, {in_config}"
+    return (f"Report: skipped. {what}, and the client report can't show one yet. {money}",
+            f"the client report ({short}, and the report can't show one yet)")
+
+
 def build_report(run_file: Path, out: Path) -> list[str]:
     """Write the report into `out`; its notes."""
     from ..report import build_report as build, render
@@ -113,18 +160,23 @@ def build_report(run_file: Path, out: Path) -> list[str]:
     return list(report.notes)
 
 
-def build_dashboard(models: dict[str, Path], run_file: Path | None, out: Path) -> None:
+def build_dashboard(models: dict[str, Path], run_file: Path | None, out: Path) -> list[str]:
+    """Write the dashboard into `out`; how to settle an outcome that it shows
+    as a count and an export calls revenue. With a run file the line on the
+    report says that."""
     from ..dashboard import build
     from ..results import RepeatedChannel
+    told: list[str] = []
     if run_file is not None:
         build(None, out, run=run_file)
-        return
+        return told
     listed = out.parent / "models.json"
     write_text(listed, json.dumps({n: str(f) for n, f in models.items()}) + "\n")
     try:
-        build(str(listed), out)
+        build(str(listed), out, told=told)
     except RepeatedChannel as e:            # this list isn't the reader's to change
         raise RepeatedChannel(what=e.what, why=e.why, next_step=RepeatedChannel.REFIT) from None
+    return told
 
 
 def health(out: Path) -> str:
@@ -374,8 +426,28 @@ def rebuild(steps: list[dict], undo: Undo) -> None:
 
 # ---------------------------------------------------------------- the refresh
 
+def without_outcome(args: list[str], only: str = "") -> list[str]:
+    """A fit's arguments without the outcome that `schedule add` copied from
+    the last export, always first; with ``only``, when it is that one. One
+    given with --fit-args comes later and stays."""
+    copied = args[:1] == ["--outcome"] and (not only or args[1:2] == [only])
+    return args[2:] if copied else args
+
+
+def with_outcome(fit: dict) -> dict:
+    """The fit, told the outcome that someone gave the export in place. They
+    may have exported it again since `schedule add`, and a new fit would go
+    back to what the schedule or the column's name says. Meridian's fit has
+    no --outcome: its config says it."""
+    info = outcomes.json_or_none(Path(fit["out"]) / "model_info.json") or {}
+    given = outcomes.given(info) if fit["engine"] != "meridian" else ""
+    return {**fit, "args": ["--outcome", given, *without_outcome(fit["args"])]} if given else fit
+
+
 class Refresh:
     def __init__(self, home: Path, spec: dict, force: bool):
+        if spec.get("version", 1) < 2:         # before 0.12.4 every fit said revenue, which nobody chose (issue 152)
+            spec = {**spec, "fits": [{**f, "args": without_outcome(f["args"], "revenue")} for f in spec["fits"]]}
         self.home, self.spec, self.force = home, spec, force
         self.folder = Path(spec["folder"])
         self.out = Path(spec["out"])
@@ -384,6 +456,7 @@ class Refresh:
         self.undo: Undo | None = None
         self.build = home / "build"
         self.summary: list[str] = []
+        self.left_out = ""                 # the client report and why, when it is skipped
         self.step = "starting"
 
     def load(self) -> None:
@@ -405,8 +478,8 @@ class Refresh:
         self.summary.append(line)
 
     def warned(self, line: str) -> None:
-        """What a fit said about its data, once for all the fits on it. Its
-        own output already has it in the log."""
+        """What a fit said about its data or its outcome, once for all the
+        fits that say it. Its own output already has it in the log."""
         if line not in self.summary:
             self.summary.append(line)
 
@@ -465,7 +538,7 @@ class Refresh:
         """Each fit with its data's fingerprint, and why it is due (or None)."""
         done = (self.state.get("success") or {}).get("fits") or {}
         rows, told = [], set()
-        for fit in self.spec["fits"]:
+        for fit in map(with_outcome, self.spec["fits"]):
             source, steps = derivations(csv_path(fit, self.folder))
             sha = data_fingerprint(source)["sha256"]
             config = config_sha256(_json(Path(fit["config"])))
@@ -478,7 +551,9 @@ class Refresh:
             else:
                 due = f"{name} hasn't changed; fitted again because of --force." if self.force else None
                 changed = [Path(fit["config"]).name] if last["config"] != config else []
-                if last.get("command", self.command(fit)) != self.command(fit):
+                program, *args = self.command(fit)
+                was, *before = last.get("command", [program, *args])
+                if (program, without_outcome(args)) != (was, without_outcome(before)):
                     changed.append(f"the {Path(fit['out']).name} fit's command")
                 if due is None and changed:
                     self.say(f"{' and '.join(changed)} changed since the last refresh, but the data didn't, so "
@@ -532,7 +607,8 @@ class Refresh:
                     "schedule was set up.",
                 next_step=f"put it back, or run rapid-mmm setup {fit['engine']} in the project's folder and set the "
                           "schedule up again: rapid-mmm schedule add.") from None
-        warned = [line for line in self.log_text()[at:].splitlines() if line.startswith((DATA_WARNS, PAST_CHECK))]
+        warned = [line for line in self.log_text()[at:].splitlines()
+                  if line.startswith((DATA_WARNS, PAST_CHECK)) or outcomes.LOOKS in line]
         for line in warned:
             self.warned(line)
         if code != 0:
@@ -618,12 +694,14 @@ class Refresh:
         built = []
         if self.run_file:
             self.step = "building the report"
-            for note in build_report(self.run_file, self.build / "report"):
-                self.say(f"Report note: {note}")
-            built.append("report")
+            skipped = no_report(self.run_file, self.spec["name"])
+            if skipped is None:
+                for note in build_report(self.run_file, self.build / "report"):
+                    self.say(f"Report note: {note}")
+                built.append("report")
         self.step = "building the dashboard"
         self.build.mkdir(parents=True, exist_ok=True)
-        build_dashboard(self.models(), self.run_file, self.build / "dashboard")
+        told = build_dashboard(self.models(), self.run_file, self.build / "dashboard")
         self.step = "replacing the report and dashboard"
         for name in (*built, "dashboard"):
             for path in sorted((self.build / name).iterdir()):
@@ -631,7 +709,15 @@ class Refresh:
         if built:
             names = sorted(p.name for p in (self.build / "report").iterdir())
             self.say(f"Report: {', '.join(names)} in {self.out / 'report'}")
+        elif self.run_file:
+            line, self.left_out = skipped
+            self.say(line)
+            if any((self.out / "report").glob("report.*")):
+                self.say(f"The report still in {self.out / 'report'} was made before this refresh. It calls the outcome "
+                         "revenue, so don't use it.")
         self.say(f"Dashboard: {self.out / 'dashboard' / 'index.html'}")
+        for line in told:
+            self.say(line)
         # What this refresh fitted is one more file it changes, so it stands or
         # is put back with the models it is about.
         done = {f["out"]: {"data": f["data"], "config": f["config_sha"], "command": self.command(f)} if f["due"]
@@ -732,12 +818,13 @@ def _logged(home: Path, spec: dict, force: bool, folder: Path) -> Path:
                 back = (f"Not everything could be put back ({exc}). The next refresh finishes it: "
                         f"rapid-mmm schedule run {spec['name']}")
             r.summary += [f"Stopped while {r.step}.", problem.message, back]
-    line = "done" if problem is None else f"failed while {r.step}"
+    line = (f"failed while {r.step}" if problem is not None else
+            "done, without the report" if r.left_out else "done")
     summary = folder / "summary.txt"
     write_text(summary, "\n".join([f"Refresh of {spec['name']}, {began:%Y-%m-%d %H:%M}: {line}", "", *r.summary, "",
                                    f"Log: {folder / 'log.txt'}"]) + "\n")
     r.state["last_run"] = {"when": f"{began:%Y-%m-%d %H:%M}", "ok": problem is None, "line": line,
-                           "summary": str(summary)}
+                           "summary": str(summary), **({"left_out": r.left_out} if r.left_out else {})}
     r.save()
     if problem is not None:
         raise UserRuntimeError(what=f"the refresh of {spec['name']} failed while {r.step}: "

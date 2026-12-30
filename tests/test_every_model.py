@@ -176,7 +176,8 @@ def test_opposite_signs_with_ranges_that_overlap_arent_a_disagreement(sample):
 
 class Answer:
     """A model that gives the answer it is told to."""
-    outcome, money_outcome, currency, period = "revenue", True, "USD", "2025"
+    outcome_label = outcome_name = "revenue"
+    money_outcome, currency, period = True, "USD", "2025"
     data_fingerprint = data_derivation = data_preprocessing = None
     model_selection, n_draws, ci_level = False, 100, 0.9
 

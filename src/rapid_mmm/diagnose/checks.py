@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .. import competitors, currencies, data_file, missing_weeks, regions
+from .. import competitors, currencies, data_file, missing_weeks, outcomes, regions
 from ..errors import UserValueError
 from ..knowledge import signals
 from . import anomalies, contents, count, panel, questionnaire, readout
@@ -155,7 +155,7 @@ def load(config: str | Path, *, experiments: str | Path | None = None,
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     data_file.check_names(cfg)
     no_spend: list[str] = []
-    kpi_kind = {"revenue": "money", "non_revenue": "count"}.get(cfg.get("kpi_type"))
+    kpi_kind = outcomes.of_kpi_type(cfg.get("kpi_type"))
     if "coord_to_columns" in cfg:                       # a Meridian config
         cc = cfg["coord_to_columns"]
         # Reach-and-frequency channels have their own spend keys; before
@@ -197,6 +197,7 @@ def load(config: str | Path, *, experiments: str | Path | None = None,
                              geos=[str(g) for g in df[geo]])
     if readiness and not rpath.exists():
         rd.problems.append(f"the readiness file {rpath.as_posix()} doesn't exist")
+    # A fit reads neither this option nor the questionnaire's answer, so its models can lack this currency (issue 157).
     cfg_currency, answered = currencies.code(currency) or currencies.of_config(cfg), currencies.code(rd.currency)
     if cfg_currency and answered and answered != cfg_currency:
         rd.problems.append(f"kpi: the questionnaire's currency is {answered}, but the config's is {cfg_currency}")
@@ -248,7 +249,8 @@ def _gaps(p: Panel, d: pd.Series, steps: list[int], misdated: bool) -> dict:
     """The weeks some regions have and others don't. A week missing from
     every region, or from national data, is ``_cadence``'s to name.
     ``misdated``: it names a week dated on another day. The other regions
-    then seem to lack that date, and nobody should add a row for it."""
+    then seem to lack that date, and nobody should add a row for it. One
+    mistake still gives two findings (issue 159)."""
     if p.national:
         return (_c("structure.gaps", "pass", "Every week is there.") if steps == [7] else
                 _c("structure.gaps", "not applicable", "Fix the dates first (structure.cadence)."))
@@ -719,7 +721,8 @@ def mediator_shares(df: pd.DataFrame, p: Panel, control: str, design: tuple) -> 
     """Each channel's Shapley share of the control's explained variance in the
     mediator regression (Phase 3 decision 12): a channel is one player (all
     its lag columns), a coalition is worth the R² of the within-region fit on
-    its columns. Exact up to 12 channels, sampled above (2,000 orders, seed 0)."""
+    its columns. Exact up to 12 channels, sampled above (2,000 orders, seed 0),
+    which can take minutes (issue 156)."""
     from .. import grades
 
     ok, X, lags = design

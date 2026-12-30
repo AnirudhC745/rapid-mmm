@@ -199,12 +199,12 @@ def unfitted(folders: Mapping[str, Path]) -> dict[str, str]:
                if config[name].is_file() and not (Path(folder) / "model_info.json").is_file()]
     if not waiting:
         return {}
+    from . import outcomes
     from .cli.init import fit_line
-    try:                                     # init's fit commands follow the kind of outcome it wrote for Meridian
-        kpi_type = json.loads((Path(configs) / "meridian.json").read_text(encoding="utf-8"))["kpi_type"]
-    except (OSError, ValueError, KeyError, TypeError):
-        kpi_type = "revenue"
-    return {name: fit_line(name, config[name].resolve(), Path(folders[name]).resolve(), kpi_type)
+    # init's fit commands follow the kind of outcome it wrote for Meridian.
+    meridian = outcomes.json_or_none(Path(configs) / "meridian.json") or {}
+    outcome = outcomes.to_give(outcomes.of_config(meridian), meridian.get("kpi_type"))
+    return {name: fit_line(name, config[name].resolve(), Path(folders[name]).resolve(), outcome)
             for name in waiting}
 
 

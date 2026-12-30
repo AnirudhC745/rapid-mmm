@@ -148,3 +148,31 @@ The live page is rebuilt from `data/` and deployed to GitHub Pages by
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to
 `main`. `site/` is git-ignored. Don't publish a dashboard of real results to a
 public site: the data is embedded in the page.
+
+## A count, such as orders
+
+When the outcome is [a count](engines.md#the-outcome-money-or-a-count), only
+spend has a currency. The page calls the outcome by its column's name
+("incremental orders") and gives a return per unit of spend three digits, since
+one euro may bring a hundredth of an order. The models don't know what an order
+is worth, so there is no break-even line, no "P(ROI > 1)" column, and no figure
+after the extra spend. The MTA cross-check shows conversions per unit of spend
+in place of MTA's ROAS.
+
+An export can say `revenue` for a column of orders: one from before 0.12.4, or a
+Meridian one whose config doesn't settle it. The page then shows a count, and a
+note above the tabs says so. The page may go to anyone, so
+[how to settle it](engines.md#the-outcome-money-or-a-count) is printed by the
+command that builds it, and is in a scheduled refresh's summary.
+
+An export from before 0.12.4 doesn't name its column. The page looks for it in:
+
+1. the `data_profile.json` in the export folder, which fits write from 0.12.2;
+2. the model's own fit config, `configs/<name>.json` beside that folder, where
+   `rapid-mmm init` puts it;
+3. the `"config"` that a run file names for all its models.
+
+With none of them, it shows money. For a Meridian export, the second or the third
+has to be a Meridian config. Nothing else shows whether Meridian counted the
+orders and had a price for them (`"non_revenue"` with `revenue_per_kpi`), which
+puts its results in revenue.

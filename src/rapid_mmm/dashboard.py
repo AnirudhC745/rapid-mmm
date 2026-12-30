@@ -22,10 +22,10 @@ import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 
-from . import __version__, data_check, i18n, regions
+from . import __version__, data_check, i18n, outcomes, regions
 from .compare import agreement_clause, basis_text, compare_models, data_files, lacking, named_verdict
 from .errors import InternalError, UserValueError, user_message
 from .evidence import MTA_LESS, MTA_MORE, media_adds, mta_crosscheck
@@ -34,7 +34,7 @@ from .health_rules import RHAT_PASS, RHAT_REVIEW, docs_url, rhat_text
 from .i18n import capped, formats, marks, seq, sentence, t
 from .known_text import known
 from .models import ModelSet, model_folders, parse_models_spec, read_models_json
-from .results import DEFAULT_MAX_CHANGE_PCT, NO_CHANGE_LIMIT, OBJECTIVES, MMMResults, change_limit, quantile
+from .results import DEFAULT_MAX_CHANGE_PCT, NO_CHANGE_LIMIT, OBJECTIVES, MMMResults, change_limit, quantile, three_digits
 from .textfiles import write_text
 
 ASSETS = Path(__file__).resolve().parent / "dashboard_assets"
@@ -163,8 +163,93 @@ def _num(v: float) -> str:
     return marks(f"{v:.2f}")
 
 
+def _digits(v: float) -> str:
+    return marks(three_digits(v))
+
+
 def _join(names) -> str:
     return i18n.join(list(names))
+
+
+# ------------------------------------------------------------------- counts
+
+def count_name(r) -> str | None:
+    """What a model (or a benchmark) counts, when its outcome is a count: the
+    name someone gave it, or its column's ("orders", "new customers"), or
+    "kpi" when its export says neither. None for money.
+
+    A count has no currency, only its spend does; no break-even and no profit;
+    and its ROI is a number per unit of spend (issue 152)."""
+    return (outcomes.name_of(r) or "kpi").replace("_", " ") if outcomes.says_count(r) else None
+
+
+def with_counts(ms: ModelSet, configs: dict[str, dict]) -> tuple[ModelSet, dict[str, str]]:
+    """The models with each count labelled as one and its column named, by the
+    rule the client report shares (``outcomes.says_count``); and those that
+    their export calls revenue though nobody chose that and their outcome
+    column says a count, each with that column. ``configs``: the fit configs
+    that a run file leads to, for exports that have none beside them. Each
+    model then holds what its config says, so the page asks the model alone."""
+    says = {m: outcomes.says_count(r, configs.get(m)) for m, r in ms.models.items()}
+
+    def settled(m, r):
+        if not says[m]:
+            return r
+        # Meridian's label stays: with its column, that is how the comparison knows it was fitted as revenue.
+        label = "kpi" if outcomes.label_of(r, configs.get(m)) == "kpi" else r.outcome
+        said = {"outcome": label, **outcomes.settled(r, configs.get(m))}
+        return replace(r, **said, geos={g: replace(x, **said) for g, x in r.geos.items()})
+
+    models = {m: settled(m, r) for m, r in ms.models.items()}
+    evidence = dict(ms.evidence)
+    if models and all(says.values()):
+        # A benchmark forecasts what the models beside it explain, so one whose "revenue" is only the default,
+        # as before 0.12.4, counts too. One that someone or its column's name calls money doesn't.
+        evidence.update({n: replace(b, outcome="kpi") for n, b in ms.benchmarks.items()
+                         if b.outcome == "revenue" and b.outcome_from in ("", "default")})
+    return (ModelSet(models, evidence, ms.unfitted),
+            {m: models[m].outcome_column for m, why in says.items() if why == "column"})
+
+
+def by_column(guessed: dict[str, str]) -> dict[str, list[str]]:
+    """The outcome columns of ``guessed`` (``with_counts``), each with its models."""
+    out: dict[str, list[str]] = {}
+    for m, column in guessed.items():
+        out.setdefault(column, []).append(m)
+    return out
+
+
+def counted_note(guessed: dict[str, str], labels: dict[str, str]) -> str:
+    """The note above the tabs for models that were exported as revenue and
+    are shown as a count: which, and why. How to settle it is for whoever
+    builds the page (``to_settle``), not for whoever reads it."""
+    return seq(*(t("dash.shown_as_count", models=_join(labels[m] for m in names), n=len(names), column=column)
+                 for column, names in by_column(guessed).items()))
+
+
+SETTLE = ("to_settle",)                 # where ``Made`` keeps these lines
+
+
+def to_settle(guessed: dict[str, str], ms: ModelSet) -> list[str]:
+    """The same for the terminal, with how to settle it. Every export command
+    but Meridian's takes ``--outcome``. Meridian goes by its config, where only
+    another name says that a column such as sign_ups is money
+    (``outcomes.misread``)."""
+    lines = []
+    for column, names in by_column(guessed).items():
+        one, meridian = len(names) == 1, [m for m in names if "meridian" in ms.get(m).engine.lower()]
+        rename = bool(meridian) and outcomes.misread(column)
+        line = (f"{_join(names)} {'was' if one else 'were'} exported as revenue, but {'its' if one else 'their'} "
+                f"outcome column, {column}, {outcomes.LOOKS}, so the page shows it as a count.")
+        if others := [m for m in names if m not in meridian]:
+            line += f" Export {_join(others)} again to settle it" + (
+                "." if rename else "; if it's money, add --outcome revenue.")
+        if meridian:
+            line += (' Meridian takes this from its config: set "kpi_type" to "non_revenue" for a count and fit it again'
+                     + (". If it's money, rename the column in the data file, then run rapid-mmm init and the fit again."
+                        if rename else ', or to "revenue" for money and export it again with --config.'))
+        lines.append(line)
+    return lines
 
 
 # --------------------------------------------- sentences the tools write
@@ -320,6 +405,7 @@ def _model_numbers(r: MMMResults, health: dict | None, channel_limits: dict | No
         "curves": curve_bands(r),
         "scenario": scenario_inputs(r),
         **({"creatives": r.creative_effectiveness()} if r.creatives else {}),
+        **({"counted": count_name(r)} if count_name(r) else {}),
     }
 
 
@@ -383,7 +469,8 @@ def evidence_payload(ms: ModelSet, labels: dict, made: Made | None = None) -> di
             line = seq(line, t("dash.bench_apart_too" if line else "dash.bench_apart",
                                models=_join(named(apart)), n=len(apart)))
         out["benchmarks"].append({"name": name, **made.once(("bench", name), b.summary),
-                                  "forecast": list(b.forecast), "models": models, "takeaway": line})
+                                  "forecast": list(b.forecast), "models": models, "takeaway": line,
+                                  **({"counted": count_name(b)} if count_name(b) else {})})
     for name, e in ms.mta.items():
         x = dict(made.once(("mta", name), lambda: mta_crosscheck(e, ms.models, name=name)))
         x["summary_label"] = say(x["summary"], labels)
@@ -445,6 +532,7 @@ def build_payload(ms: ModelSet, labels: dict | None = None, inputs: "Run | None"
     The sentences are in the active language (``i18n.use``); ``made`` keeps
     the numbers between calls, so a second language costs only its words."""
     made = made or Made()
+    ms, guessed = with_counts(ms, inputs.configs if inputs else {})
     # The run's own names are written again in the active language; a
     # caller's own labels stay.
     if inputs and inputs.engines and labels and labels == inputs.labels:
@@ -461,6 +549,9 @@ def build_payload(ms: ModelSet, labels: dict | None = None, inputs: "Run | None"
         ms = ModelSet({m: r for m, r in ms.models.items() if m not in out}, ms.evidence)
     payload = _build_payload(ms, {m: shown[m] for m in ms.names}, inputs, source, made)
     payload["failed_models"] = failed
+    if guessed := {m: column for m, column in guessed.items() if m in ms.names}:
+        payload["counted_note"] = counted_note(guessed, shown)
+        made.once(SETTLE, partial(to_settle, guessed, ms))
     return payload
 
 
@@ -724,6 +815,8 @@ def register_payload(inputs: "Run", ms: ModelSet, labels: dict) -> dict:
     from .report.appendix import register_entries
     from .report.appendix import design_name
 
+    # A test that doesn't say what it measured is taken to have measured what the models explain.
+    all_counts = all(map(count_name, ms.models.values()))
     rows = []
     for e in register_entries(inputs.experiments, inputs.readout_checks, inputs.grades):
         rec = e["record"]
@@ -731,6 +824,7 @@ def register_payload(inputs: "Run", ms: ModelSet, labels: dict) -> dict:
         by = [m for m, r in ms.models.items()
               if any(u.get("id") == rec["id"]
                      for u in calibration_tests(r.calibration_experiments).get("used") or [])]
+        counted = outcomes.is_count(rec["outcome"]) if rec.get("outcome") else all_counts
         rows.append({"id": rec["id"], "channel": rec.get("channel"),
                      "test": t("label.test", names=inputs.channel_label(rec.get("channel") or ""),
                                type=design_name(rec.get("design_type") or "")),
@@ -738,7 +832,8 @@ def register_payload(inputs: "Run", ms: ModelSet, labels: dict) -> dict:
                                       for g in (rec.get("geos") or {}).get("treatment", [])),
                                     sep=formats()["list"]["comma"]),
                      "start": rec.get("start_date"), "weeks": rec.get("weeks"),
-                     "lift": lift.get("estimate"), "lift_ci": lift.get("ci"), "currency": rec.get("currency"),
+                     "lift": lift.get("estimate"), "lift_ci": lift.get("ci"),
+                     "currency": None if counted else rec.get("currency"), **({"counted": True} if counted else {}),
                      "lift_pct": e["lift_pct"], "lift_pct_range": e["lift_pct_range"],
                      "status": e["status"], "why": e["why"],
                      "calibrated": [labels["models"].get(m, m) for m in by]})
@@ -959,15 +1054,25 @@ def takeaways(ms: ModelSet, payload: dict) -> dict:
     tk: dict = {"overview": {}, "contribution": {}, "curves": {}, "optimizer": {},
                 "health": {}}
 
+    counted = {m: pm[m].get("counted") for m in names}
+
+    def outcome(m: str, v: float | None) -> str:        # a count has no currency
+        return money(v, "" if counted[m] else pm[m]["summary"]["currency"])
+
+    def called(m: str) -> str:
+        return word(counted[m] or pm[m]["summary"]["outcome"])
+
+    def per_unit(m: str, v: float) -> str:
+        return _digits(v) if counted[m] else _num(v)
+
     for m in names:
         s = pm[m]["summary"]
-        cur = s["currency"]
         lo, hi = s.get("total_roi_ci") or (None, None)
         given = "none" if lo is None else "models" if ms.get(m).model_selection else "interval"
         tk["overview"][m] = t(
-            "dash.overview", model=L(m), spend=money(s["total_spend"], cur),
-            change=money(s["total_incremental_outcome"], cur), outcome=word(s["outcome"]), roi=_num(s["total_roi"]),
-            given=given, lo=lo is not None and _num(lo), hi=hi is not None and _num(hi),
+            "dash.overview", model=L(m), spend=money(s["total_spend"], s["currency"]), count=bool(counted[m]),
+            change=outcome(m, s["total_incremental_outcome"]), outcome=called(m), roi=per_unit(m, s["total_roi"]),
+            given=given, lo=lo is not None and per_unit(m, lo), hi=hi is not None and per_unit(m, hi),
             level=_pct(s.get("ci_level")), n=ms.get(m).n_draws)
 
     tops = {m: max(pm[m]["roi"].values(), key=lambda x: x["roi"])["channel"] for m in names}
@@ -994,29 +1099,33 @@ def takeaways(ms: ModelSet, payload: dict) -> dict:
             roi.append(_clause("inconclusive", J(by["inconclusive"]), len(by["inconclusive"])))
     tk["roi"] = sentence(*roi)
 
+    # Whether the next unit pays back is only known where the outcome is money.
+    paid = [m for m in names if not counted[m]]
     below = {m: sorted(n for n, x in pm[m]["roi"].items()
-                       if x["mroi"] is not None and x["mroi"] < 1) for m in names}
+                       if x["mroi"] is not None and x["mroi"] < 1) for m in paid}
     # A channel with no marginal ROI hasn't been shown to pay back: it is
     # named, and "every channel" is said only when every one has a number.
     unknown = {m: sorted(n for n, x in pm[m]["roi"].items() if x["mroi"] is None) for m in names}
     def where(by_model: dict) -> str:
         return listed(t("dash.in_model", names=J(v), model=L(m)) for m, v in by_model.items() if v)
     missing = where(unknown)
-    measured = any(x["mroi"] is not None for m in names for x in pm[m]["roi"].values())
+    has_one = {m for m in names if any(x["mroi"] is not None for x in pm[m]["roi"].values())}
     if any(below.values()):
         mroi = t("dash.mroi.below", list=where(below))
-    elif not measured:
-        mroi = t("dash.mroi.unknown")
-    else:
+    elif has_one & set(paid):
         mroi = t("dash.mroi.where_estimated" if missing else "dash.mroi.all")
-    tk["mroi"] = seq(mroi, t("dash.mroi.missing", list=missing) if missing and measured else "")
+    else:                               # with one in a count's model only, `missing` names the others
+        mroi = t("dash.mroi.unknown") if paid and not has_one else ""
+    counts = [m for m in names if counted[m]]
+    count = t("dash.mroi.count", some=bool(paid), models=J(counts), n=len(counts)) if counts else ""
+    tk["mroi"] = seq(mroi, count, t("dash.mroi.missing", list=missing) if missing and has_one else "")
 
     for m in names:
         c = pm[m]["contribution"]
         top = max(c["channels"], key=lambda x: x["incremental_outcome"])
         tk["contribution"][m] = t(
             "dash.contribution", named=len(names) > 1, model=L(m), share=_pct(c["baseline_share"]),
-            outcome=word(c["outcome"]), name=L(top["channel"]), top=_pct(top["share_of_total"]),
+            outcome=called(m), name=L(top["channel"]), top=_pct(top["share_of_total"]),
             synergy=bool(c["interactions"]), extra=_pct(sum(i["share_of_total"] or 0 for i in c["interactions"])))
 
         rois = pm[m]["roi"]
@@ -1025,8 +1134,8 @@ def takeaways(ms: ModelSet, payload: dict) -> dict:
         lines = []
         if ratio:
             sat = min(ratio, key=ratio.get)
-            lines.append(t("dash.saturation", model=L(m), name=L(sat), mroi=_num(rois[sat]["mroi"]),
-                           roi=_num(rois[sat]["roi"])))
+            lines.append(t("dash.saturation", model=L(m), name=L(sat), mroi=per_unit(m, rois[sat]["mroi"]),
+                           roi=per_unit(m, rois[sat]["roi"])))
         bent = [n for n, x in rois.items() if x.get("curve_shape")
                 and not x["curve_shape"]["concave"]]
         if bent:
@@ -1044,15 +1153,15 @@ def takeaways(ms: ModelSet, payload: dict) -> dict:
             line = t("dash.optimizer", limit=key if key in (GRADE_LIMIT, NO_LIMIT) else "share",
                      pct=key not in (GRADE_LIMIT, NO_LIMIT) and _pct(float(key)), model=L(m),
                      moved=money(delta, cur), out_of=L(cut["channel"]), into=L(add["channel"]),
-                     gains=o["total_change"] >= 0, change=money(o["total_change"], cur),
+                     gains=o["total_change"] >= 0, change=outcome(m, o["total_change"]),
                      how_sure=bool(gain_text(o)), gain=gain_text(o))
             c = plans.get("p10")
             if c and not plans_differ(plans):
                 line = seq(line, t("dash.cautious_same"))
             elif c:
                 raised = c["optimizer"]["scores"]["p10_total_outcome"] - o["optimizer"]["scores"]["p10_total_outcome"]
-                line = seq(line, t("dash.cautious", given_up=money(o["total_change"] - c["total_change"], cur),
-                                   raised=money(raised, cur), how_sure=bool(gain_text(c)), gain=gain_text(c)))
+                line = seq(line, t("dash.cautious", given_up=outcome(m, o["total_change"] - c["total_change"]),
+                                   raised=outcome(m, raised), how_sure=bool(gain_text(c)), gain=gain_text(c)))
             tk["optimizer"][m][key] = line
 
         h = pm[m]["health"]
@@ -1235,6 +1344,8 @@ class Run:
     engines: dict[str, str] = field(default_factory=dict)
     # The run file's own words for its names and notes: {"fr": {"Radio": "Radio"}}.
     translations: dict[str, dict[str, str]] = field(default_factory=dict)
+    # The models' fit configs by name, for an older export's outcome (``outcomes.run_configs``).
+    configs: dict[str, dict] = field(default_factory=dict)
 
     def channel_label(self, channel: str) -> str:
         given = self.channel_labels.get(channel)
@@ -1298,6 +1409,7 @@ def load_run(path: str | Path) -> Run:
     regions.check_labels(run.get("region_labels"), regions.of_models(models.models.values()))
     return Run(models, model_names(engines),
                engines=engines, translations=run_translations(run),
+               configs=outcomes.run_configs(run, root, read_json),
                grades=read_json(root / run["grades"]) if run.get("grades") else None,
                folder=root, grades_file=run.get("grades"),
                experiments=exps,
@@ -1341,7 +1453,7 @@ def page_links(pairs: list[tuple[str, str]] | None) -> list[dict]:
 def build(source: str | None, out_dir: str | Path, title: str | None = None,
           datasets: list[tuple[str, str, str]] | None = None, run: str | Path | None = None,
           links: list[tuple[str, str]] | None = None, lang: str | None = None,
-          langs: list[str] | None = None) -> Path:
+          langs: list[str] | None = None, told: list[str] | None = None) -> Path:
     """Write the page. ``datasets``: (id, label, source) triples for one page
     with a dataset switcher (the page opens ``?data=<id>``, default the
     first); ``run``: a report run file (models, names, grades, experiments
@@ -1350,7 +1462,8 @@ def build(source: str | None, out_dir: str | Path, title: str | None = None,
 
     ``langs``: the languages the page carries (default: all), for its
     language menu; ``lang``: the one it opens in (default: the run file's
-    ``language``, else the one ``rapid-mmm init`` recorded, else English)."""
+    ``language``, else the one ``rapid-mmm init`` recorded, else English).
+    ``told``: a list to add the terminal's lines to (``to_settle``)."""
     from .report.data import run_language
     opens_in = (run_language(run, lang) if run is not None else
                 lang if lang == i18n.PSEUDO else i18n.resolve(lang) if lang else i18n.DEFAULT)
@@ -1373,6 +1486,8 @@ def build(source: str | None, out_dir: str | Path, title: str | None = None,
         pages = [partial(build_payload, load_models(source), source=source_folders(source), made=Made())]
     with i18n.use(i18n.DEFAULT):
         english = [make() for make in pages]
+    if told is not None:
+        told += dict.fromkeys(line for make in pages for line in make.keywords["made"].once(SETTLE, list))
     said: dict[str, dict[str, str]] = {}
     used: dict[str, frozenset[str]] = {}
     for code in carried:
@@ -1427,10 +1542,11 @@ def main(argv: list[str] | None = None) -> None:
             what="more than one of --models, --dataset and --run was given.",
             why="each says where the page's models come from, so only one can apply.",
             next_step="use one of --models, --dataset and --run."))
+    told: list[str] = []
     page = build(args.models, args.out, args.title,
                  [tuple(d) for d in args.dataset] if args.dataset else None, run=args.run,
-                 links=[tuple(x) for x in args.link] if args.link else None, lang=args.lang, langs=args.langs)
-    print(f"Wrote {page}")
+                 links=[tuple(x) for x in args.link] if args.link else None, lang=args.lang, langs=args.langs, told=told)
+    print("\n".join([f"Wrote {page}", *told]))
     for line in left_off([] if args.run else [d[2] for d in args.dataset] if args.dataset else [args.models]):
         print(f"Left out: {line}")
 

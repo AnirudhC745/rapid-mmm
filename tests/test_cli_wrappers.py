@@ -391,9 +391,10 @@ def test_report_without_its_extra_gives_the_install_command(capsys, monkeypatch,
 def test_dashboard_passes_its_arguments_to_the_builder(capsys, monkeypatch, tmp_path):
     seen = {}
 
-    def build(source, out_dir, title, datasets, run=None, links=None, lang=None, langs=None):
+    def build(source, out_dir, title, datasets, run=None, links=None, lang=None, langs=None, told=None):
         seen.update(source=source, out_dir=out_dir, title=title, datasets=datasets, run=run, links=links,
                     lang=lang, langs=langs)
+        told.append("orders looks like a count.")
         page = Path(out_dir) / "index.html"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text("<html>", encoding="utf-8")
@@ -408,6 +409,7 @@ def test_dashboard_passes_its_arguments_to_the_builder(capsys, monkeypatch, tmp_
                     "run": None, "links": [("Business E", "business-e/")], "lang": "fr", "langs": ["en", "fr"]}
     assert made(out) == {"Dashboard": (out_dir / "index.html").resolve()}
     assert "Next: open" in out
+    assert out.startswith("orders looks like a count.\nMade:")          # what the builder has to say
     # Defaults, and datasets as triples.
     monkeypatch.chdir(tmp_path)
     run(capsys, "dashboard", "--dataset", "c", "Business C", "x", "--dataset", "d", "Business D", "y")

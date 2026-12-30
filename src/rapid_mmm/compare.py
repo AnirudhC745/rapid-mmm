@@ -534,7 +534,7 @@ def compare_models(models: dict[str, MMMResults],
                            "one story, not fitted on data." if generated else "."))
 
     for attr, label in (("period", "periods"), ("currency", "currencies"),
-                        ("outcome", "outcomes")):
+                        ("outcome_label", "outcomes")):
         values = {m: getattr(r, attr) for m, r in models.items()}
         if len(set(values.values())) > 1:
             warnings.append(f"The models cover different {label} ("
@@ -673,16 +673,16 @@ def compare_models(models: dict[str, MMMResults],
     }
 
 
-def _fmt_roi(row: dict) -> str:
+def _fmt_roi(row: dict, r: MMMResults) -> str:
     """'1.20 (0.77 to 1.83)' for a posterior interval; '1.30, range 0.76–1.91
     across 15 models' for model-selection spread, so it never reads as one."""
-    s = f"{row['roi']:.2f}"
-    ci = row.get("roi_ci")
-    if ci and row.get("range_across_models"):
-        s += f", range {ci[0]:.2f}–{ci[1]:.2f} across {row['range_across_models']} models"
-    elif ci:
-        s += f" ({ci[0]:.2f} to {ci[1]:.2f})"
-    return s
+    roi = r.per_unit(row["roi"])
+    if not row.get("roi_ci"):
+        return roi
+    low, high = map(r.per_unit, row["roi_ci"])
+    if row.get("range_across_models"):
+        return f"{roi}, range {low}–{high} across {row['range_across_models']} models"
+    return f"{roi} ({low} to {high})"
 
 
 def _summary(models, channels, rank, opt) -> str:
@@ -695,7 +695,7 @@ def _summary(models, channels, rank, opt) -> str:
         parts.append(f"The models agree on {_join(by['agree'])}.")
     for c in channels:
         if c["verdict"] == "disagree":
-            rois = "; ".join(f"{m} {_fmt_roi(c['models'][m])}" for m in names)
+            rois = "; ".join(f"{m} {_fmt_roi(c['models'][m], models[m])}" for m in names)
             odd = c.get("outlier")
             if odd:
                 rest = [m for m in names if m != odd]

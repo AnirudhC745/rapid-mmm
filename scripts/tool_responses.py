@@ -75,7 +75,9 @@ def _one_fitted(work: Path) -> str:
 
 
 def calls(work: Path) -> list[Call]:
-    """The calls, in order: business F unless an env says otherwise."""
+    """The calls, in order: business F unless an env says otherwise. None asks
+    for the returns of a Robyn model or of one model alone, and the schemas
+    can refuse those answers (issue 160)."""
     sample_a = str(ROOT / "data")
     creative = "hb=" + str(ROOT / "data" / "hb" / "hb_sample")
     diag = str(ROOT / "data" / "business_f" / "diagnosis" / "config.json")

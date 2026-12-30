@@ -264,10 +264,13 @@ def main_dashboard(argv: list[str] | None = None) -> int:
             what="more than one of --models, --dataset and --run was given.",
             why="each says where the page's models come from, so only one can apply.",
             next_step="use one of --models, --dataset and --run.")
+    told: list[str] = []
     page = _dashboard()(a.models, a.out, a.title,
                         [tuple(d) for d in a.dataset] if a.dataset else None, run=a.run,
-                        links=[tuple(x) for x in a.link] if a.link else None, lang=a.lang, langs=a.langs)
+                        links=[tuple(x) for x in a.link] if a.link else None, lang=a.lang, langs=a.langs, told=told)
     sources = [] if a.run else [d[2] for d in a.dataset] if a.dataset else [a.models]
+    for line in told:                      # an outcome shown as a count, and how to settle it
+        print(line)
     print(end_block([("Dashboard", page)],
                     f"open {Path(page).resolve()} in a browser: it is one file and needs no server.",
                     left_out=_left_off(sources)))

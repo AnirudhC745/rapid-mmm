@@ -32,9 +32,12 @@ class Fits:
 
     def __init__(self):
         self.ran: list[str] = []
+        self.commands: list[list[str]] = []
         self.envs: list[dict] = []
         self.fails: str | None = None
         self.during = None                              # called while a fit runs
+        self.says: dict = {}                            # what else each export says
+        self.told: list[str] = []                       # what the dashboard's builder has to say
 
     def __call__(self, cmd, env):
         config = json.loads(Path(cmd[cmd.index("--config") + 1]).read_text(encoding="utf-8"))
@@ -43,6 +46,7 @@ class Fits:
         assert "refresh-work" in out.parts              # never fitted into the live export
         register_export(out)                            # as each real fit does
         self.ran.append(name)
+        self.commands.append(cmd)
         self.envs.append(dict(env))
         if self.during:
             self.during()
@@ -53,7 +57,8 @@ class Fits:
         (out / "half_written.csv").unlink()
         (out / "old_draws.csv").unlink(missing_ok=True)
         (out / "model_info.json").write_text(json.dumps(
-            {"fit": len(self.ran), "data_fingerprint": data_fingerprint(config["csv_path"])}), encoding="utf-8")
+            {"fit": len(self.ran), "data_fingerprint": data_fingerprint(config["csv_path"]), **self.says}),
+            encoding="utf-8")
         runs = Path(env["MMM_RUNS"])
         runs.mkdir(parents=True, exist_ok=True)
         (runs / f"{len(self.ran)}_{name}.json").write_text("{}", encoding="utf-8")
@@ -86,6 +91,7 @@ def fits(monkeypatch):
     def dashboard(models, run_file, out):
         out.mkdir(parents=True, exist_ok=True)
         (out / "index.html").write_text("new page", encoding="utf-8")
+        return fake.told
     monkeypatch.setattr(refresh, "build_report", report)
     monkeypatch.setattr(refresh, "build_dashboard", dashboard)
     return fake
@@ -516,6 +522,7 @@ def test_the_dashboard_shows_the_models_the_schedule_fits(capsys, project, fits,
     def dashboard(models, run_file, out):
         shown.update(models)
         out.mkdir(parents=True)
+        return []
     monkeypatch.setattr(refresh, "build_dashboard", dashboard)
     assert run(capsys)[0] == 0
     assert shown == {"pymc": project / "rapid-mmm-models/pymc", "My hb": project / "rapid-mmm-models/hb"}
@@ -723,6 +730,235 @@ def test_new_fits_are_graded_again_and_unchanged_ones_arent(capsys, project, fit
     assert (project / "grades.json").read_text(encoding="utf-8") == "new grades"
     assert run(capsys)[0] == 0
     assert len(graded) == 1
+
+
+# ---------------------------------------------------------------- an outcome that is a count (issues 152 and 153)
+
+COUNT = {"outcome": "kpi", "outcome_column": "orders", "outcome_from": "name"}
+MONEY = {"outcome": "revenue", "outcome_column": "revenue", "outcome_from": "name"}
+IN_MERIDIAN = {**COUNT, "outcome_from": "config", "engine": "Google Meridian 2.2.2"}
+OLDER_MERIDIAN = {"outcome": "revenue", "engine": "Google Meridian 2.2.2"}
+AGAIN = "again with --outcome revenue."
+IN_ITS_CONFIG = 'set "kpi_type" to "revenue" in its config, then run: rapid-mmm schedule run acme --force'
+WITHOUT_A_FIT = 'set "kpi_type" to "revenue" in its config and export it again with --config.'
+RENAME = "If it is money, rename the column in the data file and in every config"
+IF_NOT = ' If not, set "kpi_type" to "non_revenue" in Meridian\'s config, then run: rapid-mmm schedule run acme --force'
+
+
+def meridian_config(column: str, **said) -> dict:
+    return {"coord_to_columns": {"kpi": column}, **said}
+
+
+def test_a_count_skips_the_report_and_still_rebuilds_the_dashboard(capsys, project, fits, monkeypatch):
+    """Nobody should think the report was forgotten: the summary, the last
+    lines and the list say that it was left out, and why."""
+    run_path, old = project / "report.json", tree(project / "results/report")
+    run_path.write_text(json.dumps({**json.loads(run_path.read_text(encoding="utf-8")), "grades": "grades.json"}),
+                        encoding="utf-8")
+    monkeypatch.setattr(refresh, "regrade", lambda *a: {project / "grades.json": b"new grades"})
+    fits.says = COUNT
+    code, out = run(capsys)
+    assert code == 0, out
+    assert [json.loads((project / f"rapid-mmm-models/{m}/model_info.json").read_text(encoding="utf-8"))["fit"]
+            for m in ("pymc", "hb")] == [1, 2]
+    assert (project / "grades.json").read_text(encoding="utf-8") == "new grades"
+    assert (project / "results/dashboard/index.html").read_text(encoding="utf-8") == "new page"
+    assert tree(project / "results/report") == old                      # neither replaced nor removed
+    summary = last("summary.txt").splitlines()
+    assert summary[0].endswith(": done, without the report")
+    at = summary.index("Report: skipped. The outcome of pymc and hb (orders) is a count, and the client report can't show "
+                       f"one yet. If it is money, export pymc and hb {AGAIN}")
+    assert summary[at + 1] == (f"The report still in {project / 'results' / 'report'} was made before this refresh. It "
+                               "calls the outcome revenue, so don't use it.")
+    made, _, rest = out.partition("Made:\n")[2].partition("Left out: ")
+    assert "report.pdf" not in made and str(project / "results" / "dashboard" / "index.html") in made
+    assert rest.splitlines() == ["the client report (the outcome, orders, is a count, and the report can't show one yet)",
+                                 "Next: open the dashboard"]
+    state = json.loads((home() / "state.json").read_text(encoding="utf-8"))
+    assert state["last_run"]["ok"] is True and state["last_run"]["line"] == "done, without the report"
+
+    for path in (project / "results/report").glob("report.*"):          # with no earlier report, nothing to warn about
+        path.unlink()
+    assert run(capsys)[0] == 0
+    assert "Report: skipped." in last("summary.txt") and "The report still in" not in last("summary.txt")
+
+    fits.says = MONEY                                                   # the report is back with the money
+    code, out = run(capsys, "acme", "--force")
+    assert code == 0 and "Left out" not in out and "Next: open the report" in out
+    assert (project / "results/report/report.html").is_file() and "skipped" not in last("summary.txt")
+    assert "left_out" not in json.loads((home() / "state.json").read_text(encoding="utf-8"))["last_run"]
+
+
+@pytest.mark.parametrize("exports, config, line, short", [
+    ({"hb": COUNT, "pymc": MONEY}, None,
+     f"The outcome of hb (orders) is a count, and the client report can't show one yet. If it is money, export hb {AGAIN}",
+     "the outcome, orders, is a count"),
+    # Made before 0.12.4, so the run file's fit config says which column it was.
+    ({"hb": {"outcome": "revenue"}}, {"target_column": "orders"},
+     'hb is exported as "revenue", but its outcome column, orders, looks like a count, and the client report can\'t show '
+     f"one yet. If it is money, export hb {AGAIN}", "the outcome, orders, looks like a count"),
+    ({"hb": {"outcome": "revenue"}, "pymc": {"outcome": "revenue"}}, {"target_column": "orders"},
+     'hb and pymc are exported as "revenue", but their outcome column, orders, looks like a count, and the client report '
+     f"can't show one yet. If it is money, export hb and pymc {AGAIN}", "the outcome, orders, looks like a count"),
+    ({"hb": {"outcome": "kpi"}}, None,
+     f"The outcome of hb (kpi) is a count, and the client report can't show one yet. If it is money, export hb {AGAIN}",
+     "the outcome is a count"),
+    # Meridian takes it from its config, so one fitted as a count needs a new fit to be money.
+    ({"meridian": IN_MERIDIAN}, None, "The outcome of meridian (orders) is a count, and the client report can't show one "
+     f"yet. If it is money, {IN_ITS_CONFIG}", "the outcome, orders, is a count"),
+    ({"hb": COUNT, "meridian": IN_MERIDIAN}, None, "The outcome of hb and meridian (orders) is a count, and the client "
+     f"report can't show one yet. If it is money, export hb {AGAIN} For Meridian, {IN_ITS_CONFIG}",
+     "the outcome, orders, is a count"),
+    # One that was fitted as revenue is money already, once it records that someone says so.
+    ({"meridian": OLDER_MERIDIAN}, meridian_config("orders"),
+     'meridian is exported as "revenue", but its outcome column, orders, looks like a count, and the client report '
+     f"can't show one yet. If it is money, {WITHOUT_A_FIT}", "the outcome, orders, looks like a count"),
+    ({"hb": COUNT, "meridian": OLDER_MERIDIAN}, meridian_config("orders"), "The outcome of hb and meridian (orders) is a "
+     f"count, and the client report can't show one yet. If it is money, export hb {AGAIN} For Meridian, {WITHOUT_A_FIT}",
+     "the outcome, orders, is a count"),
+    # init wrote revenue for this name by itself before 0.12.4, so its config can't say it: only another name can.
+    ({"meridian": OLDER_MERIDIAN}, meridian_config("sign_ups", kpi_type="revenue"),
+     'meridian is exported as "revenue", but its outcome column, sign_ups, looks like a count, and the client report '
+     f"can't show one yet. {RENAME}.{IF_NOT}", "the outcome, sign_ups, looks like a count"),
+    ({"hb": {**COUNT, "outcome_column": "sign_ups"},
+      "meridian": {**OLDER_MERIDIAN, "outcome_column": "sign_ups", "outcome_from": "default"}}, None,
+     f"The outcome of hb and meridian (sign_ups) is a count, and the client report can't show one yet. {RENAME}.{IF_NOT}",
+     "the outcome, sign_ups, is a count"),
+    ({"hb": {**COUNT, "outcome_column": "sign_ups"}, "meridian": {**IN_MERIDIAN, "outcome_column": "sign_ups"}}, None,
+     f"The outcome of hb and meridian (sign_ups) is a count, and the client report can't show one yet. {RENAME}, and set "
+     '"kpi_type" to "revenue" in Meridian\'s.', "the outcome, sign_ups, is a count"),
+    # The other engines take --outcome for any name, with no Meridian model beside them.
+    ({"hb": {**COUNT, "outcome_column": "sign_ups"}}, None,
+     f"The outcome of hb (sign_ups) is a count, and the client report can't show one yet. If it is money, export hb {AGAIN}",
+     "the outcome, sign_ups, is a count")])
+def test_why_there_is_no_report(tmp_path, exports, config, line, short):
+    assert refresh.no_report(run_with(tmp_path, exports, config), "acme") == (
+        f"Report: skipped. {line}", f"the client report ({short}, and the report can't show one yet)")
+
+
+def run_with(folder: Path, exports: dict, config) -> Path:
+    for name, says in exports.items():
+        (folder / name).mkdir()
+        (folder / name / "model_info.json").write_text(json.dumps(says), encoding="utf-8")
+    if config is not None:
+        (folder / "fit.json").write_text(json.dumps(config), encoding="utf-8")
+    path = folder / "report.json"
+    path.write_text(json.dumps({"models": {n: {"export": n, "engine": n} for n in exports},
+                                **({"config": "fit.json"} if config is not None else {})}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("says, config", [
+    (MONEY, None), ({"outcome": "sales"}, {"target_column": "orders"}), ({"outcome": "revenue"}, None),
+    ({"outcome": "revenue", "outcome_column": "bookings", "outcome_from": "option"}, {"target_column": "bookings"}),
+    ({"outcome": "revenue"}, ["not a config"])])
+def test_money_and_an_outcome_someone_gave_as_money_have_their_report(tmp_path, says, config):
+    assert refresh.no_report(run_with(tmp_path, {"hb": says}, config), "acme") is None
+
+
+def test_meridian_goes_by_its_own_config_before_the_run_files(tmp_path):
+    """Its config says that bookings are money. The run file names one that doesn't."""
+    path = run_with(tmp_path, {"meridian": OLDER_MERIDIAN}, meridian_config("bookings"))
+    assert "bookings, looks like a count" in refresh.no_report(path, "acme")[0]
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "meridian.json").write_text(json.dumps(meridian_config("bookings", kpi_type="revenue")),
+                                                        encoding="utf-8")
+    assert refresh.no_report(path, "acme") is None
+
+
+def test_another_engines_config_doesnt_stop_meridians_report(tmp_path):
+    """Meridian's results are in revenue when its own config prices the
+    orders, and the run file's config is hb's: it only names the column."""
+    path = run_with(tmp_path, {"hb": MONEY, "meridian": OLDER_MERIDIAN}, {"target_column": "orders"})
+    (tmp_path / "meridian" / "data_profile.json").write_text('{"columns": {"outcome": "orders"}}', encoding="utf-8")
+    assert refresh.no_report(path, "acme") is None
+
+
+@pytest.mark.parametrize("fitted_on, now", [("orders", "revenue"), ("revenue", "orders")])
+def test_an_older_export_goes_by_the_column_of_its_own_fit(tmp_path, fitted_on, now):
+    """From 0.12.2 a fit writes down which column it read. Its config may name another by now."""
+    path = run_with(tmp_path, {"hb": {"outcome": "revenue"}}, {"target_column": now})
+    (tmp_path / "hb" / "data_profile.json").write_text(json.dumps({"columns": {"outcome": fitted_on}}), encoding="utf-8")
+    skipped = refresh.no_report(path, "acme")
+    assert skipped is None if fitted_on == "revenue" else "outcome column, orders, looks like a count" in skipped[0]
+
+
+def test_a_count_that_meridian_takes_as_revenue_is_in_the_summary(capsys, project, fits):
+    """The fit says it before it starts, in a log that nobody opens after a scheduled refresh."""
+    pytest.importorskip("pandas")
+    from rapid_mmm.meridian_export import looks_like_a_count
+    said = looks_like_a_count(meridian_config("sign_ups", kpi_type="revenue"), "meridian.json")
+    assert said == ("meridian.json says the outcome is revenue, but its column, sign_ups, looks like a count. If it is a "
+                    'count, set "kpi_type" to "non_revenue" there and fit the model again. If it is money, rename the '
+                    "column in the data file, then run rapid-mmm init and the fit again: no client report is built until "
+                    "then.")
+    fits.during = lambda: print(f"Sampling: 10%\n{said}\nSampling: 100%")
+    assert run(capsys)[0] == 0
+    assert last("summary.txt").splitlines().count(said) == 1 and "Sampling" not in last("summary.txt")
+
+
+def test_with_no_report_the_summary_says_how_to_settle_the_outcome(capsys, project, fits):
+    """The page says what it did with it. How to settle it is for whoever
+    keeps the schedule, and without a run file no line on the report says it."""
+    path = home() / "schedule.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "run": None}), encoding="utf-8")
+    fits.told = ["pymc was exported as revenue, but its outcome column, orders, looks like a count."]
+    assert run(capsys)[0] == 0
+    summary = last("summary.txt").splitlines()
+    at = summary.index(f"Dashboard: {project / 'results' / 'dashboard' / 'index.html'}")
+    assert summary[at + 1:at + 2] == fits.told
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_outcome_given_since_the_schedule_was_made_stays(capsys, project, fits, version):
+    """bookings can be money. Once someone exported them again as revenue, a
+    refit goes back neither to the column's name nor to what the schedule
+    copied before. --fit-args still come last, and Meridian has no --outcome."""
+    path, models = home() / "schedule.json", project / "rapid-mmm-models"
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    spec["fits"].append({**spec["fits"][1], "engine": "meridian", "out": str(models / "meridian")})
+    shutil.copytree(models / "hb", models / "meridian")
+    name = ["--model-name", "Shop"]
+    for fit, args in zip(spec["fits"], (name, ["--outcome", "kpi", *name, "--outcome", "orders"], name)):
+        fit["args"] = args
+    path.write_text(json.dumps({**spec, "version": version}), encoding="utf-8")
+    assert run(capsys)[0] == 0
+    for engine, says in (("pymc", "option"), ("hb", "option"), ("meridian", "")):
+        at = models / engine / "model_info.json"
+        now = {"outcome": "revenue", "outcome_from": says} if says else {"outcome": "kpi"}
+        at.write_text(json.dumps({**json.loads(at.read_text(encoding="utf-8")), **now}), encoding="utf-8")
+    fits.commands.clear()
+    assert run(capsys)[0] == 0 and fits.commands == []                  # no new fit for it, and nothing to say
+    assert "command changed" not in last("summary.txt")
+    change_data(project)
+    assert run(capsys)[0] == 0
+    assert [cmd[5:] for cmd in fits.commands] == [
+        ["--outcome", "revenue", *name], ["--outcome", "revenue", *name, "--outcome", "orders"], name]
+
+
+def test_a_schedule_from_0_12_3_lets_each_fit_read_its_outcome(capsys, project, fits):
+    """It repeated the "revenue" of the last export, which nobody had chosen,
+    so orders were money again at every refresh. One given with --fit-args
+    comes after the others and stays, and so does another name."""
+    path = home() / "schedule.json"
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    spec["fits"].append({**spec["fits"][1], "out": str(project / "rapid-mmm-models/robyn")})
+    shutil.copytree(project / "rapid-mmm-models/hb", project / "rapid-mmm-models/robyn")
+    copied = ["--outcome", "revenue", "--model-name", "Shop"]
+    for fit, args in zip(spec["fits"], (copied, [*copied, "--outcome", "revenue"], ["--outcome", "kpi"])):
+        fit["args"] = args
+    # A refresh by 0.12.3 kept the whole command with what it fitted.
+    path.write_text(json.dumps({**spec, "version": 2}), encoding="utf-8")
+    assert run(capsys)[0] == 0 and fits.commands[0][-4:] == copied
+    path.write_text(json.dumps({**spec, "version": 1}), encoding="utf-8")
+    fits.ran.clear()
+    assert run(capsys)[0] == 0 and fits.ran == []                       # no new fit for it, and nothing to say
+    assert "command changed" not in last("summary.txt")
+    change_data(project)
+    fits.commands.clear()
+    assert run(capsys)[0] == 0
+    assert [cmd[5:] for cmd in fits.commands] == [
+        ["--model-name", "Shop"], ["--model-name", "Shop", "--outcome", "revenue"], ["--outcome", "kpi"]]
 
 
 @pytest.fixture

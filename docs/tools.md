@@ -294,7 +294,9 @@ extra spend, or plus a saving), `net_change_ci`, and
 `net_note` that says it in words. Judge the budget by those. They don't
 take off what the products sold cost you. They are given only when the
 outcome is revenue; for orders or another KPI, `net_note` says the spend
-can't be taken off it.
+can't be taken off it. It says the same, and why, when an export calls a
+column of orders `revenue` and
+[nobody chose that](engines.md#the-outcome-money-or-a-count).
 
 **Every model's answer.** With several models loaded, `every_model` puts
 the same budget to each of them, whichever `model` you named, and starts

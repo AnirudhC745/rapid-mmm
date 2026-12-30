@@ -49,7 +49,7 @@ import os
 from collections import defaultdict
 from pathlib import Path, PureWindowsPath
 
-from . import currencies, data_check, data_file, regions
+from . import currencies, data_check, data_file, outcomes, regions
 from .calibrate import pull_for_fit, stamp
 from .data_changes import PROFILE, read_data, write_profile
 from .errors import (
@@ -1702,8 +1702,8 @@ def extract(data: dict, post: dict, meta: dict, spec: dict, n_draws: int = 200,
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--out", required=True, help="folder to write the export to")
     p.add_argument("--currency", default="", help=currencies.HELP)
-    p.add_argument("--model-name", default="hb-mmm")
-    p.add_argument("--outcome", default="revenue")
+    p.add_argument("--model-name", help="the model's name (default: hb-mmm)")
+    p.add_argument("--outcome", help=outcomes.HELP)
     p.add_argument("--draws", type=int, default=200, help="posterior draws to export")
 
 
@@ -2136,8 +2136,10 @@ def write_prior_check(data: dict, spec: dict, out) -> Path | None:
 
 def _export(model_dir, args) -> Path:
     data, post, meta, spec = load_saved(model_dir)
+    outcome = outcomes.record(args.outcome, meta.get("config", {}).get("target_column"))
     export = extract(data, post, meta, spec, n_draws=args.draws, currency=args.currency,
-                     model_name=args.model_name, outcome=args.outcome)
+                     model_name=args.model_name or "hb-mmm", outcome=outcome["outcome"])
+    export["model_info"].update(outcome)
     # 1,000 prior and posterior ROI draws for contraction (Phase 3 round 2, R4).
     export["model_info"]["prior_roi"] = prior_roi(data, post, meta, spec, CONTRACTION_DRAWS)
     out = write_export(export, args.out)
@@ -2177,11 +2179,12 @@ def main_fit(argv: list[str] | None = None) -> None:
     data = read_data(config, cfg_path.parent)
     fit(config, model_dir, cfg_path.parent)
     _export(model_dir, args)
-    from .export_common import record_fit_identity, register_export, say
+    from .export_common import read_info, record_fit_identity, register_export, say
     record_fit_identity(args.out, model_dir, config)
     data_check.stamp(args.out, checked)
     write_profile(args.out, config, data)
     print(f"Saved the posterior to {model_dir}")
+    say(outcomes.note(read_info(args.out)))
     record_run(args.out, engine="hb", config=config, action="fit")
     say(register_export(args.out))
     from .priors import record_trial
@@ -2212,7 +2215,8 @@ def main_export(argv: list[str] | None = None) -> None:
     profile = same_fit_file(args.out, args.model, PROFILE)      # before write_export clears it
     with restored_on_failure(args.out):
         _export(args.model, args)
-        say(carry_forward(args.out, previous, args.model, profile=profile)[1])
+        say(carry_forward(args.out, previous, args.model, profile=profile, named=bool(args.model_name))[1])
+    say(outcomes.note(read_info(args.out)))
     record_run(args.out, engine="hb", action="export")
     say(register_export(args.out))
     from .priors import record_trial

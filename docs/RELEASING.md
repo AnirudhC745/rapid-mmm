@@ -40,7 +40,10 @@ Back to the [README](../README.md) or the [CHANGELOG](../CHANGELOG.md).
   - [ ] `pytest -m hb` (real hb fits; slow)
   - [ ] `pytest -m robyn` (R with Robyn 3.12.1 and nevergrad)
   - [ ] `pytest -m meridian` (Meridian 2.2.2 needs AVX2, so this runs off
-    this laptop, on Linux or Colab, and I run it there)
+    this laptop, on Linux or Colab, and I run it there). **0.12.4 only:**
+    check that `test_the_config_init_writes_for_orders_can_be_fitted`
+    passed. It is the first Meridian fit on a count
+    ([issue 169](https://github.com/dataloton/rapid-mmm/issues/169))
   - [ ] `pytest -m pymc`, `-m arima`, `-m pyfixest` and `-m causalpy`
     where installed
 
@@ -291,14 +294,14 @@ a GitHub runner: `.github/workflows/meridian.yml`, started by hand only
 the Meridian pin and that inputs reach the shell through `env`). It
 installs `google-meridian[schema]==2.2.2`, the committed fits' version,
 and records every other version (`versions.txt`); stops without AVX2;
-runs `pytest -m meridian tests/test_meridian_plan.py`; fits the
-committed config with `rapid-mmm-fit`, with `MMM_EXPERIMENTS` set to the
-config's business folder's `experiments/` (the export goes to `out/`, so
-the registry can't be found beside it); and uploads `out/` as the
-artifact `meridian-<name>` even when a step fails: the export and saved
-model, `lscpu.txt`, `versions.txt`, `meridian_checks.txt`,
-`fit_log.txt` and `fit_seconds.txt`. The seed is the config's
-`sampling.seed`.
+runs `pytest -m meridian tests/test_meridian_plan.py`, which includes a
+small fit on orders; fits the committed config with `rapid-mmm-fit`, with
+`MMM_EXPERIMENTS` set to the config's business folder's `experiments/`
+(the export goes to `out/`, so the registry can't be found beside it);
+and uploads `out/` as the artifact `meridian-<name>` even when a step
+fails: the export and saved model, `lscpu.txt`, `versions.txt`,
+`meridian_checks.txt`, `fit_log.txt` and `fit_seconds.txt`. The seed is
+the config's `sampling.seed`.
 
 1. [ ] **The first time only: the workflow on `main`**, as for the
    timing: a pull request into `main` holding only

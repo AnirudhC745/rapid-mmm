@@ -111,7 +111,7 @@ def test_the_fit_command_fits_and_exports_without_calibration(tests_on_both, mon
     cfg = {"csv_path": str(ws / "orders.csv"), **MODEL, "media_spend_to_channel": {"tv_spend": "tv"}}
     (ws / "cfg.json").write_text(json.dumps(cfg), encoding="utf-8")
 
-    def export(mmm, args, calibration_tests=None):
+    def export(mmm, args, calibration_tests=None, config=None):
         seen["exported"] = calibration_tests
         (ws / "out" / "model_info.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr("rapid_mmm.checkout.require_checkout", lambda *_: None)

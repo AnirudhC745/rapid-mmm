@@ -13,7 +13,7 @@ import os
 import time
 from pathlib import Path
 
-from . import data_file, regions
+from . import data_file, outcomes, regions
 from .errors import InternalError, UserValueError
 from .number_columns import is_number
 from .textfiles import open_text, write_text
@@ -442,12 +442,14 @@ def calibration_tests(value) -> dict:
 
 
 def carry_forward(out_dir: str | Path, previous: dict | None, model: str | Path, *,
-                  same_data: bool = False, profile: str | None = None) -> tuple[list[str], str]:
+                  same_data: bool = False, profile: str | None = None, named: bool = True) -> tuple[list[str], str]:
     """After re-exporting the saved ``model`` into ``out_dir``, keep the
     fields of the export it replaced that only the fit knew (CARRY_FORWARD):
     the calibration record (written from the fit config's tests, which a
     saved model doesn't carry), the registry stamp, the data fingerprint and
-    the spend range; and its currency, when this re-export was given none.
+    the spend range; and its currency, the outcome someone gave it and its
+    model name, when this re-export was given none (``named``: it was given
+    a name).
 
     Only from the same fit (v0.12): the model's fit record must equal the
     one in the export it replaces (same config, same data). A model saved
@@ -480,6 +482,12 @@ def carry_forward(out_dir: str | Path, previous: dict | None, model: str | Path,
         if previous.get("currency") and not info.get("currency"):      # named by neither flag nor config
             info["currency"] = previous["currency"]
             kept.append("currency")
+        if was := outcomes.kept(previous, info):
+            info.update(was)
+            kept.append("outcome")
+        if not named and previous.get("model_name") not in (None, "", info.get("model_name")):
+            info["model_name"] = previous["model_name"]
+            kept.append("model_name")
         if "calibration_unknown" in previous and "calibration_experiments" not in previous:
             info["calibration_unknown"] = previous["calibration_unknown"]     # still unknown
             kept.append("calibration_unknown")
@@ -496,6 +504,10 @@ def carry_forward(out_dir: str | Path, previous: dict | None, model: str | Path,
                 "weren't carried over.")
         if lost:
             note += f" If the amounts are in {lost}, export again and name it with --currency or --config."
+        was, now = outcomes.given(previous), str(info.get("outcome") or "")
+        if was and was.lower() != now.lower() and info.get("outcome_from") != "option":
+            note += (f' That export\'s outcome was given as "{was}", and this one says "{now}". If "{was}" is right, '
+                     f'export again with --outcome "{was}".')
         dropped = calibration_dropped(previous, info)
         if dropped:
             # The previous export says the fit was calibrated; this one can't
@@ -583,7 +595,7 @@ def _num(v) -> float | None:
 # hb and PyMC-Marketing exporters, and only where the check covers the model
 # (0.12.2: another fit's file used to survive a re-export that writes none).
 # data_profile.json is written after it too, by the fit commands
-# (data_changes.write_profile); nothing loads it yet.
+# (data_changes.write_profile); only the outcome's column is read from it.
 OPTIONAL_FILES = ("holdout_predictions.csv", "response_curve_draws.csv", "interactions.csv",
                   "interaction_draws.csv", "creative_summary.csv", "creative_attributes_effects.csv",
                   "prior_check.json", "data_profile.json")

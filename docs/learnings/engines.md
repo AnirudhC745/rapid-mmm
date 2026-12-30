@@ -1078,3 +1078,17 @@ the record back with the old model's `job.json`. And my first test
 said hb had the data-file case, because it stubbed the loader that reads
 the data; check that a stand-in doesn't remove the step that already
 protects you.
+
+## Meridian's word for a count
+
+*2026-12-29 · v0.12.4.* Meridian's `kpi_type` is `revenue` or `non_revenue`, in
+every version from 1.0.0 to 2.3.0. It stops on anything else ("Invalid
+kpi_type"). From 0.12.0 to 0.12.3, `init` wrote `non-revenue` for a count, so
+Meridian couldn't be fitted on orders with the config `init` writes. The
+`calibration` tests in a config had it the other way round: they refused
+Meridian's word and passed on ours, which its `CalibrationBuilder` refuses.
+
+`init` tested its own file, and no test looked at what reaches Meridian.
+`test_meridian_gets_a_kpi_type_it_accepts` now does. `outcomes.meridian_type`
+turns either spelling into Meridian's, so a config that `init` wrote before
+0.12.4 can be fitted as it is.

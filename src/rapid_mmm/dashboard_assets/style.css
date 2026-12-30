@@ -76,6 +76,7 @@ section[role="tabpanel"] > h2::before { content: ""; display: block; width: 32px
 .note { color: var(--muted); font-size: .875rem; line-height: 1.45; margin: 8px 0 0; }
 .note.warn { color: var(--warn-fg); background: var(--warn-bg); padding: 10px 14px; border-radius: 0;
   border-left: 3px solid currentColor; }
+#counted { margin: 24px 0; }
 
 /* Figures read as data: DM Mono */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0; margin: 16px 0 4px;

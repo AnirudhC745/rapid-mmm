@@ -223,7 +223,7 @@ def test_holdout_predictions(fitted):
 
 NEW_HEALTH_FIELDS = {"divergences", "draws", "divergence_field"}
 NEW_INFO_FIELDS = {"spend_range", "spend_range_geo", "spend_range_weeks", "carryover",
-                   "period_weeks", "prior_roi"}
+                   "period_weeks", "prior_roi", "outcome_column", "outcome_from"}
 NEW_NOTES = {"exported_draw_indices"}
 
 

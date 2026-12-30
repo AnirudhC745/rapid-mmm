@@ -37,9 +37,9 @@ def folder(tmp_path):
     return out
 
 
-def printed(out, kpi_type="revenue") -> dict[str, str]:
+def printed(out, outcome="") -> dict[str, str]:
     """Each engine's fit command, as init ends with it."""
-    lines = (line.strip().removesuffix(CANT) for line in init.fit_lines(out, kpi_type))
+    lines = (line.strip().removesuffix(CANT) for line in init.fit_lines(out, outcome))
     return dict(line.split(": ", 1) for line in lines)
 
 
@@ -62,13 +62,26 @@ def test_the_fitted_engines_load_and_the_others_come_with_inits_own_command(fold
     assert (by_file.names, by_file.unfitted) == (models.names, models.unfitted)
 
 
-def test_the_command_for_a_count_names_the_outcome_as_init_does(tmp_path):
-    out = tmp_path / "models"
-    init.create(BUSINESS_C_DIR / "weekly.csv", ROLES, out, kpi_type="non-revenue")
+@pytest.mark.parametrize("answer, column, given", [
+    ("non-revenue", "revenue", "kpi"), ("revenue", "revenue", ""), (None, "orders", ""), ("revenue", "orders", "revenue"),
+    # Before 0.12.4 init wrote revenue for this name by itself, so its config doesn't say that somebody chose it.
+    ("revenue", "sign_ups", "")])
+def test_the_command_names_the_outcome_as_init_does(tmp_path, answer, column, given):
+    """Only when the fit would read something else from the column's name."""
+    data, out = tmp_path / "weekly.csv", tmp_path / "models"
+    head, rest = (BUSINESS_C_DIR / "weekly.csv").read_text(encoding="utf-8").split("\n", 1)
+    data.write_text(f"{head.replace('revenue', column)}\n{rest}", encoding="utf-8")
+    init.create(data, {**ROLES, "outcome": column}, out, kpi_type=answer)
     shutil.copytree(BUSINESS_C_DIR / "hb_before", out / "hb")
     left = ModelSet.from_env({"MMM_DATA_DIR": str(out)}).unfitted
-    assert left == {e: c for e, c in printed(out, "non-revenue").items() if e != "hb"}
-    assert left["robyn"].endswith(" --outcome kpi") and "--outcome" not in left["meridian"]
+    assert left == {e: c for e, c in printed(out, given).items() if e != "hb"}
+    assert left["robyn"].partition(" --outcome ")[2] == given and "--outcome" not in left["meridian"]
+
+
+@pytest.mark.parametrize("damage", ["", "[]", "{", '{"kpi_type": 3}'])
+def test_a_meridian_config_that_cant_be_read_only_costs_the_outcome(folder, damage):
+    (folder / "configs" / "meridian.json").write_text(damage, encoding="utf-8")
+    assert "--outcome" not in ModelSet.from_env({"MMM_DATA_DIR": str(folder)}).unfitted["robyn"]
 
 
 def test_health_answers_and_names_the_rest(capsys, monkeypatch, folder):

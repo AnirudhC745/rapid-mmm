@@ -388,6 +388,23 @@ def test_the_fit_command_keeps_what_the_last_fit_was_told(capsys, here):
     assert fit["args"] == ["--outcome", "kpi", "--currency", "EUR", "--model-name", "hb-mmm", "--draws", "1000"]
 
 
+COUNT = {"outcome": "kpi", "outcome_column": "orders", "outcome_from": "name"}
+
+
+@pytest.mark.parametrize("says, given", [
+    ({"outcome": "revenue"}, None),                               # 0.12.3 and before: every fit said it
+    ({"outcome": "revenue", "outcome_column": "y", "outcome_from": "default"}, None), (COUNT, None),
+    ({"outcome": "revenue", "outcome_column": "bookings", "outcome_from": "option"}, "revenue"),
+    ({"outcome": "orders"}, "orders")])
+def test_only_an_outcome_someone_gave_is_repeated(capsys, here, says, given):
+    """The fits read the rest from the column's name. Repeated, a default
+    "revenue" would pass for someone's choice, and orders for money."""
+    fitted(here / "rapid-mmm-models", "hb", currency="", **says)
+    assert run(capsys, "add", "--yes")[0] == 0
+    assert record()["version"] == 2
+    assert record()["fits"][0]["args"] == [*(["--outcome", given] if given else []), "--model-name", "hb-mmm"]
+
+
 def _config_says(here, currency):
     path = here / "rapid-mmm-models" / "configs" / "hb.json"
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "currency": currency}),
@@ -401,7 +418,7 @@ def test_a_currency_the_config_names_isnt_repeated(capsys, here, last):
     fitted(here / "rapid-mmm-models", "hb", currency=last)
     _config_says(here, "EUR")
     assert run(capsys, "add", "--yes")[0] == 0
-    assert record()["fits"][0]["args"] == ["--outcome", "revenue", "--model-name", "hb-mmm"]
+    assert record()["fits"][0]["args"] == ["--model-name", "hb-mmm"]
 
 
 def test_a_config_in_another_currency_than_the_last_export_is_refused(capsys, here, fake_os):
@@ -411,7 +428,7 @@ def test_a_config_in_another_currency_than_the_last_export_is_refused(capsys, he
     assert code == 1 and fake_os.changes() == []
     three_parts(out)
     assert "the last hb export is in CAD, but hb.json says EUR." in out
-    # Without --outcome the new export would say revenue, and orders would be read as money.
+    # Someone gave the outcome, so it is given again: the new export may not find it in the one it replaces.
     assert ('correct "currency" in hb.json. Or, if EUR is right, export hb again with --config, and with --outcome "kpi" '
             'and --model-name "hb-mmm". Then run this again. Nothing was changed.') in out
 
@@ -502,6 +519,31 @@ def test_a_run_file_adds_the_report(capsys, here):
     assert code == 0, out
     assert record()["run"] == str(here / "report.json")
     assert str(here / "results" / "report" / "report.pdf") in out
+
+
+def test_a_count_gets_no_report_and_is_told_why(capsys, here):
+    """The run file is kept: the grades need it, and so will a report for counts."""
+    fitted(here / "rapid-mmm-models", "hb", **COUNT)
+    run_file(here)
+    code, out = run(capsys, "add", "--yes", "--run", "report.json")
+    assert code == 0, out
+    assert record()["run"] == str(here / "report.json")
+    rebuilds = out.split("Every time, it rebuilds:\n")[1].split("Each run's log")[0]
+    assert rebuilds == (
+        f"    {here / 'results' / 'dashboard' / 'index.html'}\n"
+        "Report: skipped. The outcome of hb (orders) is a count, and the client report can't show one yet. If it is "
+        "money, export hb again with --outcome revenue.\n")
+    left_out = "Left out: the client report (the outcome, orders, is a count, and the report can't show one yet)"
+    assert left_out in out.splitlines()
+    out = run(capsys, "add", "--yes", "--run", "report.json")[1]
+    assert "already has it" in out and left_out in out.splitlines()
+
+
+def test_a_missing_config_doesnt_stop_the_schedule(capsys, here):
+    """The run file's config is only looked up for an older export's column."""
+    run_file(here, config="gone.json")
+    code, out = run(capsys, "add", "--yes", "--run", "report.json")
+    assert code == 0 and str(here / "results" / "report" / "report.pdf") in out
 
 
 def test_without_a_run_file_it_says_there_is_no_report(capsys, here):

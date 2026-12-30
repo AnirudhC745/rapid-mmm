@@ -58,7 +58,13 @@
   // Display names (pymc -> PyMC, tv -> TV); the data keeps the export's names.
   function ML(m) { return S((DATA.labels.models || {})[m] || m); }
   function CL(c) { return S((DATA.labels.channels || {})[c] || c); }
-  function outcomeOf(m) { return S(PM[m].summary.outcome); }
+  // A model of a count (orders, sign-ups) says what it counts. Its outcome has
+  // no currency, only its spend does; it has no break-even; and its ROI is a
+  // number per unit of spend (issue 152). The rule is Python's (count_name).
+  function counted(m) { return !!PM[m].counted; }
+  function outcomeOf(m) { return S(PM[m].counted || PM[m].summary.outcome); }
+  function outcomeCur(m) { return counted(m) ? "" : PM[m].summary.currency; }
+  var COUNTS = MODELS.filter(counted), ONLY_COUNTS = COUNTS.length > 0 && COUNTS.length === MODELS.length;
   // "Meridian: …" on a page with several models, the text alone on one with one.
   function perModel(m, text) { return MODELS.length > 1 ? named(ML(m), text) : text; }
   function pairLabel(chs) { return T("page.synergy_of", { names: chs.map(CL).join(" × ") }); }
@@ -147,6 +153,14 @@
   // rounds to zero has no sign ("0.00", not "−0.00").
   function minus(s) { s = String(s); return /^-[0.]*$/.test(s) ? s.slice(1) : s.replace(/^-/, "−"); }
   function num(v, d) { return v === null || v === undefined ? NA : L.marks(minus(Number(v).toFixed(d === undefined ? 2 : d))); }
+  // Three digits that say something: 0.00813 orders per euro is 0.01 with two
+  // decimals, and so is 0.00733. Same rule as dashboard._digits in Python.
+  function digits(v) {
+    if (v === null || v === undefined || !isFinite(v)) return num(v);
+    return num(v, Math.min(10, Math.max(0, 2 - Number(Number(v).toExponential(2).split("e")[1]))));
+  }
+  // An ROI, or any other return per unit of spend.
+  function perUnit(m) { return counted(m) ? digits : num; }
   // Whole percents round half up, as dashboard._pct does in Python.
   function pct(v, d) { return v === null || v === undefined ? NA : L.percent(L.marks(minus(d ? (v * 100).toFixed(d) : Math.round(v * 100)))); }
   function signedPct(v) { return Math.round(v * 100) === 0 ? pct(0) : (v > 0 ? "+" : "") + pct(v); }
@@ -331,15 +345,16 @@
     }
   };
 
-  // Forest plot: one row per (channel, model), point + interval.
-  function forestConfig(key, ciKey, refText) {
+  // Forest plot: one row per (channel, model), point + interval, with a line
+  // where a channel breaks even when a model on the page explains money.
+  function forestConfig(key, ciKey) {
     var labels = [], intervals = [], points = [], colours = [], shapes = [], tips = [];
     var small = narrow(), lines = 0, measure = T("page.col." + key);
     allChannels.forEach(function (c) {
       MODELS.forEach(function (m, mi) {
         var r = PM[m].roi[c];
         if (!r || r[key] === null || r[key] === undefined) return;
-        var kind = key === "roi" ? "roi" : "curve";
+        var kind = key === "roi" ? "roi" : "curve", f = perUnit(m);
         var label = small ? pointLines(c, m, kind) : pointLabel(c, m, kind);
         lines += small ? label.length : 1;
         labels.push(label);
@@ -348,7 +363,7 @@
         points.push(r[key]);
         colours.push(modelColour(mi));
         shapes.push(MODEL_SHAPES[mi % 4]);
-        tips.push(measure + " " + (r[ciKey] ? brackets(num(r[key]), intervalName(m) + " " + range(r[ciKey], num)) : num(r[key])));
+        tips.push(measure + " " + (r[ciKey] ? brackets(f(r[key]), intervalName(m) + " " + range(r[ciKey], f)) : f(r[key])));
       });
     });
     // A phone gets every label (no skipping) and room for its lines: about
@@ -379,7 +394,7 @@
           y: { grid: { display: false }, ticks: small ? { autoSkip: false, font: { size: 11 } } : {} }
         }
       },
-      plugins: [refLine(1, refText)]
+      plugins: ONLY_COUNTS ? [] : [refLine(1, T("page.break_even", { value: num(1, 1) }))]
     };
   }
 
@@ -469,7 +484,7 @@
     CREATIVE_MODELS.forEach(function (m, mi) {
       var ce = NATIONAL_PM[m].creatives, cur = ce.currency;
       var rows = ce.creatives.map(function (r) {
-        return [r.creative, CL(r.channel), money(r.spend, cur), num(r.roi), num(r.relative_effect),
+        return [r.creative, CL(r.channel), money(r.spend, cur), perUnit(m)(r.roi), num(r.relative_effect),
           range([r.relative_effect_low, r.relative_effect_high], num), pct(r.probability_above_channel), S(r.reading)];
       });
       var better = ce.creatives.filter(function (r) { return !r.flags && r.relative_effect_low > 1; }).map(function (r) { return r.creative; });
@@ -575,23 +590,23 @@
       h("h2", { text: tabTitle("overview") }),
       h("p", { class: "lede", text: T("page.overview.lede", { n: MODELS.length, bands: bandNote() }) }),
       h("div", { class: "grid" }, DATA.models.map(function (info) {
-        var m = info.model, s = PM[m].summary, cur = s.currency;
+        var m = info.model, s = PM[m].summary, cur = outcomeCur(m), f = perUnit(m);
         return card(info.default && MODELS.length > 1 ? brackets(ML(m), T("page.overview.default")) : ML(m),
           takeaway(TK.overview[m]),
           h("dl", { class: "meta" },
             h("dt", { text: T("page.overview.engine") }), h("dd", { text: info.engine || T("page.overview.not_stated") }),
             h("dt", { text: T("page.overview.period") }), h("dd", { text: period(s.period) }),
-            h("dt", { text: T("page.overview.outcome") }), h("dd", { text: cur ? brackets(S(s.outcome), cur) : S(s.outcome) }),
+            h("dt", { text: T("page.overview.outcome") }), h("dd", { text: cur ? brackets(outcomeOf(m), cur) : outcomeOf(m) }),
             h("dt", { text: T("page.overview.health") }), h("dd", null, verdictBadge(info.health_verdict)),
             h("dt", { text: T(isRange(m) ? "page.overview.models" : "page.overview.draws") }), h("dd", { text: isRange(m)
               ? T("page.overview.pareto", { n: info.pareto_models })
               : String(info.posterior_draws) })),
           h("div", { class: "kpis" },
-            kpi(T("page.overview.spend"), money(s.total_spend, cur)),
-            kpi(T("page.incremental", { outcome: S(s.outcome) }), money(s.total_incremental_outcome, cur),
+            kpi(T("page.overview.spend"), money(s.total_spend, s.currency)),
+            kpi(T("page.incremental", { outcome: outcomeOf(m) }), money(s.total_incremental_outcome, cur),
               s.total_incremental_outcome_ci && range(s.total_incremental_outcome_ci, function (v) { return money(v, cur); })),
-            kpi(flagged(T("page.col.roi"), holdoutBad(m)), num(s.total_roi),
-              s.total_roi_ci && range(s.total_roi_ci, num))),
+            kpi(flagged(T("page.col.roi"), holdoutBad(m)), f(s.total_roi),
+              s.total_roi_ci && range(s.total_roi_ci, f))),
           lacksNote(m),
           holdoutBad(m) ? h("p", { class: "note warn", text: S(NATIONAL_PM[m].health.holdout_caveat) || T("page.holdout_leaks") }) : null,
           s.interaction_outcome ? h("p", { class: "note", text: synergyNote(s.interactions, cur) }) : null);
@@ -621,15 +636,16 @@
   // ------------------------------------------------------------ Channels
 
   function renderChannels(panel) {
-    var rows = [];
+    var rows = [], cols = ["channel", "roi", "roi_interval", "mroi", "mroi_interval"].concat(ONLY_COUNTS ? [] : ["p_roi"], ["evidence"]);
     allChannels.forEach(function (c) {
       MODELS.forEach(function (m) {
-        var r = PM[m].roi[c];
+        var r = PM[m].roi[c], f = perUnit(m);
         if (!r) return;
-        rows.push([MODELS.length > 1 ? CL(c) + " · " + ML(m) : CL(c), num(r.roi), range(r.roi_ci, num), num(r.mroi),
-          range(r.mroi_ci, num), r.models_with_roi_above_1 ? kOfN(r.models_with_roi_above_1)
-            : r.probability_roi_above_1 === undefined ? NA : pct(r.probability_roi_above_1),
-          evidenceText(c, m)]);
+        // An ROI above 1 says a channel pays back, which a count can't say.
+        var above = counted(m) ? NA : r.models_with_roi_above_1 ? kOfN(r.models_with_roi_above_1)
+          : r.probability_roi_above_1 === undefined ? NA : pct(r.probability_roi_above_1);
+        rows.push([MODELS.length > 1 ? CL(c) + " · " + ML(m) : CL(c), f(r.roi), range(r.roi_ci, f), f(r.mroi),
+          range(r.mroi_ci, f)].concat(ONLY_COUNTS ? [] : [above], [evidenceText(c, m)]));
       });
     });
     append(panel, [
@@ -638,15 +654,15 @@
       card(T("page.channels.roi"), takeaway(TK.roi), modelLegend(),
         chartBox("chart-roi", T("page.channels.roi_chart", { line: S(TK.roi) }), rows.length > 6 ? "tall" : null),
         gradeNote(),
-        dataTable(heads(["channel", "roi", "roi_interval", "mroi", "mroi_interval", "p_roi", "evidence"]), rows, [1, 2, 3, 4, 5], [6])),
+        dataTable(heads(cols), rows, [1, 2, 3, 4].concat(ONLY_COUNTS ? [] : [5]), [cols.length - 1])),
       card(T("page.channels.mroi"), takeaway(TK.mroi), modelLegend(),
         chartBox("chart-mroi", T("page.channels.mroi_chart", { line: S(TK.mroi) }), rows.length > 6 ? "tall" : null)),
       synergyCard(),
       contributionCard(),
       calibrationCard()
     ]);
-    makeChart("chart-roi", function () { return forestConfig("roi", "roi_ci", T("page.break_even", { value: num(1, 1) })); });
-    makeChart("chart-mroi", function () { return forestConfig("mroi", "mroi_ci", T("page.break_even", { value: num(1, 1) })); });
+    makeChart("chart-roi", function () { return forestConfig("roi", "roi_ci"); });
+    makeChart("chart-mroi", function () { return forestConfig("mroi", "mroi_ci"); });
     makeChart("chart-contrib", contributionConfig);
   }
 
@@ -672,7 +688,7 @@
   function synergyCard() {
     var rows = [], lines = [];
     MODELS.forEach(function (m) {
-      var s = PM[m].summary, cur = s.currency;
+      var s = PM[m].summary, cur = outcomeCur(m);
       (s.interactions || []).forEach(function (x) {
         var p = x.probability_synergy_positive, estimated = x.source === "estimated";
         var interval = x.lift_ci ? range(x.lift_ci, function (v) { return money(v, cur); }) : "";
@@ -701,7 +717,7 @@
   function contributionCard() {
     var rows = [];
     MODELS.forEach(function (m) {
-      var c = PM[m].contribution, cur = PM[m].summary.currency;
+      var c = PM[m].contribution, cur = outcomeCur(m);
       rows.push([perModel(m, T("page.baseline")), money(c.baseline_outcome, cur), pct(c.baseline_share, 1), ""]);
       c.channels.forEach(function (x) {
         rows.push([perModel(m, CL(x.channel)), money(x.incremental_outcome, cur), pct(x.share_of_total, 1),
@@ -829,10 +845,11 @@
   function renderRegister(panel) {
     var R = DATA.register;
     var status = { used: ["good", "✓"], "not graded": ["neutral", "–"], "not used": ["neutral", "–"] };
+    var lift = R.rows.some(function (r) { return r.counted; }) ? "lift_outcome" : "lift_revenue";
     append(panel, [
       h("h2", { text: T("page.register.title") }),
       h("p", { class: "lede", text: S(R.headline) + L.format.between_sentences + T("page.register.lede") }),
-      card(null, table(heads(["test", "region", "start", "lift", "lift_revenue", "status", "why", "calibrates"]),
+      card(null, table(heads(["test", "region", "start", "lift", lift, "status", "why", "calibrates"]),
         R.rows.map(function (r) {
           var look = status[r.status] || ["warn", "!"];
           return [S(r.test), S(r.regions), r.weeks ? brackets(r.start, T("page.weeks", { n: r.weeks })) : String(r.start),
@@ -872,17 +889,18 @@
       if (old) old.destroy();
     });
     box.textContent = "";
-    var m = curveModel, curves = PM[m].curves, cur = PM[m].summary.currency;
+    var m = curveModel, curves = PM[m].curves, spent = cur(m), brought = outcomeCur(m);
     append(box, [
       TK.curves[m] ? takeaway(TK.curves[m]) : null,
       h("div", { class: "grid" }, Object.keys(curves).sort().map(function (c) {
         var k = curves[c], r = PM[m].roi[c];
-        var line = T("page.curves.line", { name: CL(c), spend: money(k.current_spend, cur),
-          outcome: money(k.current_outcome, cur), mroi: num(r.mroi) });
+        var line = T("page.curves.line", { name: CL(c), spend: money(k.current_spend, spent),
+          outcome: money(k.current_outcome, brought), mroi: perUnit(m)(r.mroi) });
         var id = "chart-curve-" + c.replace(/[^a-z0-9_-]/gi, "_");
         var rows = k.spend.filter(function (_, i) { return i % 5 === 0 || i === k.spend.length - 1; }).map(function (s) {
           var i = k.spend.indexOf(s);
-          return [money(s, cur), money(k.mean[i], cur), k.lower ? between(money(k.lower[i], cur), money(k.upper[i], cur)) : NA];
+          return [money(s, spent), money(k.mean[i], brought),
+            k.lower ? between(money(k.lower[i], brought), money(k.upper[i], brought)) : NA];
         });
         var shape = r.curve_shape;
         return card(CL(c) + " · " + curveGrade(c), h("p", { class: "takeaway", text: line }),
@@ -902,7 +920,7 @@
   }
   // "lower" is a band's lower edge: drawn, never named (no legend, no tooltip).
   function curveConfig(m, c) {
-    var k = PM[m].curves[c], cur = PM[m].summary.currency, colour = channelColour(c);
+    var k = PM[m].curves[c], spent = cur(m), brought = outcomeCur(m), colour = channelColour(c);
     var xy = function (ys) { return k.spend.map(function (s, i) { return { x: s, y: ys[i] }; }); };
     var datasets = [];
     if (k.lower) {
@@ -922,15 +940,15 @@
         interaction: { mode: "nearest", intersect: false },
         scales: {
           x: { type: "linear", min: 0, max: k.max_curve_spend, title: { display: true, text: T("page.col.spend") },
-               ticks: { callback: function (v) { return money(v, cur); }, maxTicksLimit: 6 } },
-          y: { beginAtZero: true, ticks: { callback: function (v) { return money(v, cur); }, maxTicksLimit: 6 } }
+               ticks: { callback: function (v) { return money(v, spent); }, maxTicksLimit: 6 } },
+          y: { beginAtZero: true, ticks: { callback: function (v) { return money(v, brought); }, maxTicksLimit: 6 } }
         },
         plugins: {
           legend: { display: true, position: "bottom", labels: { boxWidth: 12, usePointStyle: true,
             filter: function (it) { return it.text !== "lower"; } } },
           tooltip: { filter: function (it) { return it.dataset.label !== "lower"; },
-            callbacks: { title: function (its) { return T("page.col.spend") + " " + money(its[0].parsed.x, cur); },
-              label: function (it) { return named(it.dataset.label, money(it.parsed.y, cur)); } } }
+            callbacks: { title: function (its) { return T("page.col.spend") + " " + money(its[0].parsed.x, spent); },
+              label: function (it) { return named(it.dataset.label, money(it.parsed.y, brought)); } } }
         }
       }
     };
@@ -994,10 +1012,10 @@
       share: share === undefined ? "" : pct(share) };
   }
   function showScenario(res, cur, m) {
-    lastScenario = { res: res, cur: cur, m: m };
+    lastScenario = { res: res, cur: outcomeCur(m), m: m };
     var out = document.getElementById("scenario-out");
     out.textContent = "";
-    var p = res.probability_change_positive, signed = function (v) { return signedMoney(v, cur); };
+    var p = res.probability_change_positive, signed = function (v) { return signedMoney(v, outcomeCur(m)); };
     var dSpend = res.total_scenario_spend - res.total_current_spend;
     var changed = res.channels.some(function (r) { return r.scenario_spend !== r.current_spend; });
     // Revenue can rise by less than the extra spend: once the total changes,
@@ -1008,16 +1026,16 @@
     append(out, [
       h("div", { class: "kpis" },
         kpi(T("page.scenario.total"), money(res.total_scenario_spend, cur),
-          dSpend ? T("page.scenario.against", { change: signed(dSpend), current: T("page.scenario.current") }) : T("page.scenario.same"), true),
+          dSpend ? T("page.scenario.against", { change: signedMoney(dSpend, cur), current: T("page.scenario.current") }) : T("page.scenario.same"), true),
         kpi(T("page.scenario.change_in", { outcome: outcomeOf(m) }), signed(res.total_change),
           res.total_change_ci && range(res.total_change_ci, signed)),
         kpi(T(isRange(m) ? "page.models_gain" : "page.p_gain"), !changed ? NA : gainText(res)),
         net ? kpi(T(res.spend_change > 0 ? "page.scenario.after_extra" : "page.scenario.with_saved"), signed(res.net_change),
           res.net_change_ci && range(res.net_change_ci, signed)) : null,
         net && netGain ? kpi(T(isRange(m) ? "page.scenario.models_gain_after" : "page.scenario.p_gain_after"), netGain) : null,
-        kpi(T("page.scenario.roi"), num(res.scenario_roi))),
+        kpi(T("page.scenario.roi"), perUnit(m)(res.scenario_roi))),
       res.spend_change && res.net_change === undefined ? h("p", { class: "note warn",
-        text: T("page.scenario.not_revenue", { change: signed(res.spend_change) }) }) : null,
+        text: T("page.scenario.not_revenue", { change: signedMoney(res.spend_change, cur), count: counted(m) }) }) : null,
       h("p", { class: "note", text: isRange(m) ? T("page.scenario.how_models", { n: nDraws(m) })
         : p === undefined ? T("page.scenario.how_none") : T("page.scenario.how_draws", { n: nDraws(m) }) })
     ]);
@@ -1117,9 +1135,9 @@
   }
 
   function planCard(m, key, o) {
-    var cur = PM[m].summary.currency, sc = o.optimizer.scores || {}, signed = function (v) { return signedMoney(v, cur); };
+    var sc = o.optimizer.scores || {}, signed = function (v) { return signedMoney(v, outcomeCur(m)); };
     var rows = o.channels.map(function (r) {
-      return [CL(r.channel), money(r.current_spend, cur), money(r.scenario_spend, cur),
+      return [CL(r.channel), money(r.current_spend, cur(m)), money(r.scenario_spend, cur(m)),
         r.current_spend ? signedPct(r.scenario_spend / r.current_spend - 1) : NA,
         signed(r.change), r.change_ci ? range(r.change_ci, signed) : NA];
     });
@@ -1133,7 +1151,7 @@
         kpi(T("page.plan.gain"), signed(o.total_change), o.total_change_ci && range(o.total_change_ci, signed)),
         kpi(T(isRange(m) ? "page.models_gain" : "page.p_gain"), gainText(o)),
         kpi(T("page.plan.p10_gain"), sc.p10_gain === undefined ? NA : signed(sc.p10_gain)),
-        kpi(T("page.plan.roi"), num(o.scenario_roi))),
+        kpi(T("page.plan.roi"), perUnit(m)(o.scenario_roi))),
       o.optimizer.warning ? h("p", { class: "note warn", text: S(o.optimizer.warning) }) : null,
       limitNote(m, key) ? h("p", { class: "note", text: limitNote(m, key) }) : null,
       dataTable(heads(["channel", "current", "recommended", "change", "outcome_effect", "interval"]), rows, [1, 2, 3, 4, 5]),
@@ -1187,8 +1205,8 @@
     var chanRows = c.channels.map(function (r) {
       var row = [CL(r.channel), agreeBadge(r.verdict)];
       MODELS.forEach(function (m) {
-        var x = r.models[m];
-        row.push(x ? (x.roi_ci ? brackets(num(x.roi), range(x.roi_ci, num)) : num(x.roi)) : "—");
+        var x = r.models[m], f = perUnit(m);
+        row.push(x ? (x.roi_ci ? brackets(f(x.roi), range(x.roi_ci, f)) : f(x.roi)) : "—");
       });
       row.push(r.roi_overlap === undefined ? NA : pct(r.roi_overlap));
       var why = [S(r.reason)];
@@ -1283,7 +1301,7 @@
     ev.mta.forEach(function (x, i) { makeChart("chart-mta-" + i, function () { return mtaConfig(x); }); });
   }
   function benchmarkCard(b, i) {
-    var cur = b.currency, rows = [];
+    var cur = b.counted ? "" : b.currency, rows = [];
     MODELS.forEach(function (m) {
       var a = b.models[m];
       rows.push([flagged(ML(m), holdoutBad(m)), a.mmm ? pct(a.mmm.mape, 1) : NA, a.mmm ? num(a.mmm.r_squared) : NA,
@@ -1318,7 +1336,7 @@
   }
   // An interval (noTip) has no line in the tooltip.
   function benchConfig(b) {
-    var cur = b.currency, labels = b.forecast.map(function (r) { return r.date; });
+    var cur = b.counted ? "" : b.currency, labels = b.forecast.map(function (r) { return r.date; });
     var grey = css("--muted"), datasets = [
       { label: "lower", data: b.forecast.map(function (r) { return r.lower; }), borderWidth: 0, pointRadius: 0, fill: false, noTip: true },
       { label: T("page.bench.interval", { level: pct(b.interval_level) }), data: b.forecast.map(function (r) { return r.upper; }),
@@ -1355,18 +1373,27 @@
       }
     };
   }
+  // What MTA credits per unit of spend, as each model's ROI is compared with it
+  // (evidence.mta_crosscheck): revenue for a model of revenue, else conversions.
+  var OF_REVENUE = MODELS.filter(function (m) {
+    return !counted(m) && PM[m].summary.outcome.trim().toLowerCase() === "revenue"; }).length;
+  var MTA_WHAT = OF_REVENUE === MODELS.length ? "money" : OF_REVENUE ? "both" : "count";
+  var MTA_COLS = { money: ["mta_roas"], count: ["mta_conversions"], both: ["mta_roas", "mta_conversions"] }[MTA_WHAT];
   function mtaCard(x, i) {
     var c = x.crosscheck, rows = [], n = 0;
     c.channels.forEach(function (r) {
       if (!r.measurable) {
-        rows.push([CL(r.channel), "—", "—", "—"].concat(MODELS.map(function () { return T("page.mta.unmeasured"); })));
+        rows.push([CL(r.channel), "—", "—"].concat(MTA_COLS.map(function () { return "—"; }),
+          MODELS.map(function () { return T("page.mta.unmeasured"); })));
         return;
       }
       c.methods.forEach(function (meth) {
         var a = r.mta[meth];
         if (!a) return;
         n++;
-        rows.push([CL(r.channel), methodLabel(meth), money(a.spend, x.currency), num(a.roas)].concat(MODELS.map(function (m) {
+        var said = { mta_roas: num(a.roas), mta_conversions: digits(a.conversions_per_spend) };
+        rows.push([CL(r.channel), methodLabel(meth), money(a.spend, x.currency)].concat(MTA_COLS.map(function (k) {
+          return said[k]; }), MODELS.map(function (m) {
           var q = (r.ratio[meth] || {})[m];
           return q === undefined || q === null ? "—" : num(q) + "× · " + S(r.reading[meth][m]);
         })));
@@ -1378,9 +1405,10 @@
       takeaway(c.summary_label),
       c.warnings_label.length ? h("ul", { class: "plain note" }, c.warnings_label.map(function (w) { return h("li", { text: S(w) }); })) : null,
       modelLegend(),
-      chartBox("chart-mta-" + i, T("page.mta.chart", { line: S(c.summary_label) }), n > 8 ? "tall" : null),
+      chartBox("chart-mta-" + i, T("page.mta.chart", { what: MTA_WHAT, line: S(c.summary_label) }), n > 8 ? "tall" : null),
       dark.length ? h("p", { class: "note", text: T("page.mta.dark", { names: commas(dark), n: dark.length }) }) : null,
-      table(heads(["channel", "method", "spend", "mta_roas"]).concat(MODELS.map(function (m) { return T("page.mta.ratio", { model: ML(m) }); })), rows, [2, 3]),
+      table(heads(["channel", "method", "spend"].concat(MTA_COLS)).concat(MODELS.map(function (m) { return T("page.mta.ratio", { model: ML(m) }); })),
+        rows, MTA_COLS.length > 1 ? [2, 3, 4] : [2, 3]),
       h("p", { class: "note", text: S(c.note) }));
   }
   function mtaConfig(x) {
@@ -1409,7 +1437,7 @@
       options: {
         indexAxis: "y",
         scales: {
-          x: { type: "logarithmic", min: 0.02, max: 5, title: { display: true, text: T("page.mta.axis") },
+          x: { type: "logarithmic", min: 0.02, max: 5, title: { display: true, text: T("page.mta.axis", { what: MTA_WHAT }) },
                ticks: { callback: function (v) { return [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5].indexOf(v) >= 0 ? L.marks(String(v)) + "×" : ""; } } },
           y: { grid: { display: false } }
         },
@@ -1528,6 +1556,12 @@
   // 0.12.2: grades resting on one engine say so above every tab.
   if (!HEALTH_ONLY && DATA.grades && DATA.grades.one_engine) {
     append(document.getElementById("subtitle"), [" · ", h("strong", { class: "alone", text: S(DATA.grades.one_engine) })]);
+  }
+  // Above every tab: models exported as revenue whose outcome column says a
+  // count, so the page shows them as one (issue 152).
+  if (DATA.counted_note) {
+    document.getElementById("counted").textContent = S(DATA.counted_note);
+    document.getElementById("counted").hidden = false;
   }
   // Links to other pages (--link), under the subtitle; none by default.
   (function () {

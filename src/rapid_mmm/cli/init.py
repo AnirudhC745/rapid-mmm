@@ -52,7 +52,6 @@ import json
 import os
 import re
 import sys
-import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -60,6 +59,7 @@ from pathlib import Path
 from .. import column_hints, competitors, currencies, data_file, derived_data, errors, number_columns, outcomes
 from ..errors import UserFileNotFoundError, UserValueError
 from ..i18n import LANGUAGES, resolve
+from ..outcomes import plain
 from ..textfiles import write_text
 from .common import end_block, full_path, parser
 
@@ -78,11 +78,10 @@ GUESSES = {
     "population": ("population", "pop", "people"),
 }
 SPEND_ENDINGS = ("_spend", "_cost", "_spent")
-# The same in French, as `_plain` writes a name. Looked for after the English ones.
-FRENCH_MONEY = ("chiffre d affaires", "chiffre affaires", "ca", "ca ht", "ca ttc")
+# The same in French, as `outcomes.plain` writes a name. Looked for after the English ones.
 FRENCH = {
     "date": ("semaine", "debut de semaine", "debut semaine", "periode", "jour"),
-    "outcome": (*FRENCH_MONEY, "ventes"),
+    "outcome": (*outcomes.FRENCH_MONEY, "ventes", "commandes"),
     "geo": ("region", "marche", "province", "departement", "pays"),
     "population": ("habitants",),
 }
@@ -132,17 +131,11 @@ def ask(question: str) -> str:
     return input(question).strip()
 
 
-def _plain(name: str) -> str:
-    """A name without accents, capitals or punctuation: Chiffre d'affaires -> chiffre d affaires."""
-    letters = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
-    return " ".join(re.findall(r"[a-z0-9]+", letters.lower()))
-
-
 def _french_channel(column: str) -> str | None:
     """The channel a French name for spend holds: Dépenses TV -> TV, tv_depenses -> tv."""
     for shape in (r"(?P<spend>[^\s_-]+)[\s_-]+(?P<name>.+)", r"(?P<name>.+)[\s_-]+(?P<spend>[^\s_-]+)"):
         m = re.fullmatch(shape, column.strip())
-        words = _plain(m["name"]).split() if m and _plain(m["spend"]) in FRENCH_SPEND else []
+        words = plain(m["name"]).split() if m and plain(m["spend"]) in FRENCH_SPEND else []
         if words and words[0] not in NO_CHANNEL and FRENCH_TOTAL.isdisjoint(words):
             return m["name"]
     return None
@@ -155,12 +148,12 @@ def _is_spend(column: str) -> bool:
 def _is_competitor(column: str) -> bool:
     """The French words count only in a name for spend: concurrent_users isn't a competitor's."""
     return competitors.is_competitor(column) or (
-        _is_spend(column) and not FRENCH_COMPETITOR.isdisjoint(_plain(column).split()))
+        _is_spend(column) and not FRENCH_COMPETITOR.isdisjoint(plain(column).split()))
 
 
 def _guess(role: str, columns: list[str]) -> str | None:
-    lower, plain = {c.lower(): c for c in columns}, {_plain(c): c for c in columns}
-    return next((found[name] for found, names in ((lower, GUESSES[role]), (plain, FRENCH[role]))
+    lower, unaccented = {c.lower(): c for c in columns}, {plain(c): c for c in columns}
+    return next((found[name] for found, names in ((lower, GUESSES[role]), (unaccented, FRENCH[role]))
                  for name in names if name in found), None)
 
 
@@ -481,13 +474,18 @@ def outcome_type(column: str, given: str | None) -> tuple[str, str]:
     orders used to be written as revenue without a word, so every return
     and net figure read a count as money."""
     if given:
-        what = "money" if given == "revenue" else "a count, not money"
-        return given, f"The outcome {column} is read as {what}, as --kpi-type {given} says."
-    kind = outcomes.kind(column) or ("money" if _plain(column) in FRENCH_MONEY else None)
+        count = outcomes.of_kpi_type(given) == "count"
+        # Meridian's config can't show that someone chose revenue for such a name (outcomes.misread).
+        rename = "" if count or not outcomes.misread(column) else (
+            " If you fit Meridian, rename the column in the file and run this again first: its name looks like a count, "
+            "and no client report is built until then.")
+        return outcomes.meridian_type(given), (f"The outcome {column} is read as {'a count, not money' if count else 'money'}, "
+                                               f"as --kpi-type {given} says.{rename}")
+    kind = outcomes.kind(column)
     if kind == "count":
-        return "non-revenue", (
+        return "non_revenue", (
             f"The outcome {column} is read as a count, not money, from its name, so Meridian's "
-            "kpi_type is non-revenue and spend is never taken off it. If it is money, run this "
+            "kpi_type is non_revenue and spend is never taken off it. If it is money, run this "
             "again with --kpi-type revenue.")
     if kind == "money":
         return "revenue", (f"The outcome {column} is read as money, from its name. If it is a count, "
@@ -498,22 +496,22 @@ def outcome_type(column: str, given: str | None) -> tuple[str, str]:
         "--kpi-type non-revenue, or every return and net figure will be wrong.")
 
 
-def fit_line(engine: str, config: Path, out: Path, kpi_type: str = "revenue") -> str:
-    """One engine's fit command. For a count, the three engines that name
-    their own outcome are told the name Meridian's export gives it ("kpi"):
-    with two names, the four models' answers couldn't be compared."""
+def fit_line(engine: str, config: Path, out: Path, outcome: str = "") -> str:
+    """One engine's fit command. ``outcome``: what it gives as ``--outcome``
+    (outcomes.to_give), or "" when the fit reads the same from the column's
+    name. Meridian has its answer in its config."""
     from .engine_setup import FIT
     where = f"--config {_q(config)} --out {_q(out)}"
     if engine not in FIT:                        # a config init didn't write, under a name of its own
         return f"its engine's fit command, with {where}"
-    return f"{FIT[engine]} {where}{'' if engine == 'meridian' or kpi_type == 'revenue' else ' --outcome kpi'}"
+    return f"{FIT[engine]} {where}{f' --outcome {outcome}' if outcome and engine != 'meridian' else ''}"
 
 
-def fit_lines(out: Path, kpi_type: str = "revenue") -> list[str]:
+def fit_lines(out: Path, outcome: str = "") -> list[str]:
     """The fit command for each engine, with the engines this computer can't
     run marked."""
     cant = errors.engines_this_python_cant_run()
-    return [f"  {e}: {fit_line(e, out / 'configs' / f'{e}.json', out / e, kpi_type)}{CANT_RUN if e in cant else ''}"
+    return [f"  {e}: {fit_line(e, out / 'configs' / f'{e}.json', out / e, outcome)}{CANT_RUN if e in cant else ''}"
             for e in ENGINES]
 
 
@@ -523,8 +521,9 @@ class Created:
     out: Path                       # the models folder, in full
     columns: list[str]              # the CSV's columns
     roles: dict                     # as check_roles returns them
-    kpi_type: str                   # Meridian's: "revenue" or "non-revenue"
+    kpi_type: str                   # Meridian's: "revenue" or "non_revenue"
     kpi_note: str                   # the line that says how the outcome is read, and why
+    outcome: str                    # what the fit commands give as --outcome, or "" for nothing
     files: list[Path]               # every file written, in order
     data: Path                      # the file the configs name
     unmarked: bool                  # whether that is a copy without the byte-order mark
@@ -565,6 +564,7 @@ def create(csv_path: Path, given: dict, out: str | Path, kpi_type: str | None = 
                                          *([roles["population"]] if roles["population"] else [])])
 
     out = Path(out).resolve()
+    answered = bool(kpi_type)
     kpi_type, kpi_note = outcome_type(roles["outcome"], kpi_type)
     files, derived = plan(csv_path, columns, roles, out, kpi_type, date.today().isoformat(), currency)
     models_path = out / "models.json"
@@ -598,7 +598,8 @@ def create(csv_path: Path, given: dict, out: str | Path, kpi_type: str | None = 
     used = {roles["date"], roles["outcome"], roles["geo"], roles["population"], *roles["channels"],
             *roles["controls"]}
     return Created(out=out, columns=columns, roles=roles, kpi_type=kpi_type, kpi_note=kpi_note,
-                   files=list(files), competitor_note=competitors.warning(theirs) if theirs else None,
+                   outcome=outcomes.to_give(roles["outcome"], kpi_type, answered), files=list(files),
+                   competitor_note=competitors.warning(theirs) if theirs else None,
                    left_out={c: column_hints.hint(c) for c in columns if c not in used},
                    **derived)
 
@@ -684,7 +685,7 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print("To fit, once the data check passes (each engine needs its extra; "
           f"{ENGINES_DOC} has the environments and the export steps):")
-    print("\n".join(fit_lines(out, got.kpi_type)))
+    print("\n".join(fit_lines(out, got.outcome)))
     print()
     labels = {**{out / "configs" / f"{e}.json": f"{e} config" for e in ENGINES},
               out / "models.json": "Model list", out / "workspace.json": "Language setting"}

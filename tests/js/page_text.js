@@ -1,7 +1,8 @@
 // What a reader of the dashboard sees, without a browser: runs a built
 // page's own scripts (mmm.js, app.js and its embedded data) against a small
 // fake DOM, opens every tab, and prints JSON with each tab's visible text
-// and, separately, the text only a hover shows (title attributes).
+// and, separately, the text only a hover shows (title attributes). "notice"
+// is the warning above every tab, null on a page without one.
 //
 //   node page_text.js <index.html> [query string, e.g. "?data=b&geo=x"]
 //
@@ -282,8 +283,10 @@ for (const chart of live.values()) {
   if (rec.tab && tabs[rec.tab]) tabs[rec.tab].charts.push(rec);
   else errors.push("chart outside a tab: " + rec.id);
 }
+const notice = document.getElementById("counted");
 const out = {
   subtitle: document.getElementById("subtitle").textContent,
+  notice: notice && !notice.hidden ? notice.textContent : null,
   controls: read(document.getElementById("controls")).visible,
   header_links: document.getElementById("links") ? read(document.getElementById("links")).links : [],
   tabs,

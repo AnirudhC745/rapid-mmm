@@ -207,7 +207,7 @@ generator only: it fits nothing, and nothing is translated at fit time.
 | `--geo` | the region column, for data by region (leave out for national data) |
 | `--controls` | control columns (promotions, price, holidays) |
 | `--population` | each region's population, for Meridian |
-| `--kpi-type` | whether the outcome is money (`revenue`) or a count such as orders (`non-revenue`). Without it, `init` reads it from the column's name and says how; a name that doesn't tell (`sales`) is read as money. For a count, the printed fit commands add `--outcome kpi`, the name Meridian gives it, so the four models can be compared |
+| `--kpi-type` | whether the outcome is money (`revenue`) or a count such as orders (`non-revenue`). Without it, `init` reads it from the column's name and says how; a name that doesn't tell (`sales`) is read as money. Meridian's config gets the answer as its `kpi_type`. The other engines [read the name](engines.md#the-outcome-money-or-a-count) at each fit, so the printed commands add `--outcome` only when your answer isn't what the name says. For a few names, such as `sign_ups`, `revenue` isn't enough for Meridian, and `init` says to rename the column |
 | `--currency` | the currency of the amounts, by its three-letter code: `EUR`. It goes in all four configs, so every fit, export and report uses it. Without it, a report can't tell which currency your amounts are in |
 | `--out` | the folder to write to (default: `rapid-mmm-models` in this folder) |
 | `--force` | replace or remove every file an earlier `init` wrote there |
@@ -219,9 +219,9 @@ takes it), then for the language (Enter for English). Started by another
 program, it says which flags to give.
 
 It guesses from common names in English and in French, with or without accents
-and capitals: `Semaine`, `Région`, `Chiffre d'affaires`, `Dépenses TV` (channel
-`TV`). `Dépenses concurrents` is offered as a control. A name it doesn't know
-gets no guess.
+and capitals: `Semaine`, `Région`, `Chiffre d'affaires`, `Commandes`,
+`Dépenses TV` (channel `TV`). `Dépenses concurrents` is offered as a control. A
+name it doesn't know gets no guess.
 
 A column whose name says it is a competitor's (`competitor_a_spend`,
 `comp_tv_spend`, `rival_spend`) is offered as a control, never as your own
@@ -612,7 +612,8 @@ language the page opens in; `--langs`, the ones its menu offers, default
 all). Without a source
 it builds the bundled sample's page (about half a minute). It shows the
 models fitted so far, and ends with the name and the fit command of each one
-that isn't fitted yet.
+that isn't fitted yet. When it shows a count where an export says revenue, it
+also prints [how to settle that](engines.md#the-outcome-money-or-a-count).
 [dashboard.md](dashboard.md) describes the page.
 
 ## schedule
@@ -661,11 +662,15 @@ What one refresh does:
 - **Rebuilds the copies `init` made** from your data (Meridian's
   population column, a file without its byte-order mark), then runs the
   data check. Data that isn't ready stops the refresh before any fit.
-- **Fits in a work folder**, with the outcome, currency and model name of
-  the last export. Your models are replaced only when every fit has
-  worked. If the run file has `grades`, the new models are graded again
-  from the `grading.json` beside the grades.
-- **Builds the report and dashboard** apart, then puts them in place.
+- **Fits in a work folder**, with the currency and model name of the last
+  export, and its outcome if you gave it with `--outcome`. Your models are
+  replaced only when every fit has worked. If the run file has `grades`, the
+  new models are graded again from the `grading.json` beside the grades.
+- **Builds the report and dashboard** apart, then puts them in place. The
+  client report is written for money, so when the outcome is
+  [a count](engines.md#the-outcome-money-or-a-count), such as orders, the
+  refresh skips it, builds the dashboard and says so in the summary. `add` says
+  it too.
 
 If anything fails, the models, grades, report and dashboard stay as they
 were, or are put back. A refresh cut off by a shutdown is put back at the
@@ -675,7 +680,7 @@ the same data continues from there.
 Each run has its own folder, `schedules/<name>/runs/<time>/` in the
 [user folder](#doctor), with `summary.txt` (what refreshed, each model's
 health, any week of spend far above the rest, what a `--skip-check` reason
-let a fit past, or what stopped it) and
+let a fit past, why there is no client report, or what stopped it) and
 `log.txt` (everything the commands printed). Nothing sends you a message
 when a refresh fails: `rapid-mmm schedule list` shows how the last one
 ended, and says if one was cut off and is waiting to be put back.

@@ -9,6 +9,7 @@ rapid-mmm start           a first look: this computer, the sample models, what t
 rapid-mmm doctor          what's installed, what works here, and what to fix
 rapid-mmm setup           one engine in its own environment: installed, then checked that it imports
 rapid-mmm sample          the sample's models compared and graded, with no fitting
+rapid-mmm wizard          the setup wizard, a page in your browser, on this computer only
 rapid-mmm init            from one CSV and its column roles, the four engine configs and models.json
 rapid-mmm connect         register the server in Claude Desktop, Claude Code, Cursor or Antigravity
 rapid-mmm check           check a fit config's data before modelling
@@ -188,6 +189,33 @@ it from.
 It ends with the full path of the engine's fit command, so there is no
 environment to activate. The exit status is 0 when the engine is ready,
 with `--print-only`, or when you answer no, and 1 otherwise.
+
+## wizard
+
+```powershell
+rapid-mmm wizard
+rapid-mmm wizard weekly.csv
+```
+
+Opens the setup wizard, a page in your browser that your own computer
+serves. Its five screens aren't built yet: for now the page shows your
+models folder, the file you named and a Finish button.
+
+| Flag | What it does |
+| --- | --- |
+| `--out FOLDER` | your models folder (default: `rapid-mmm-models` in this folder) |
+| `--no-open` | print the address and open no browser |
+
+- **Only this computer can reach it.** It listens on `127.0.0.1`, on a free
+  port.
+- **The address works once.** Reloading the page still works. A second tab,
+  or anyone else with the same address, is refused: run the command again
+  for a new one.
+- **It stops** with Finish in the page, with Ctrl+C in the terminal, or
+  after two hours without use.
+
+The rules behind it are in the
+[design note](design/setup_wizard.md#only-this-computer).
 
 ## init
 

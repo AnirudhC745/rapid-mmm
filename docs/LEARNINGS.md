@@ -388,6 +388,7 @@ diagnosis, fixes, evidence) are entries in the knowledge base,
 - 2026-12-24 · v0.12.2 · Each release has one focus plus the top one or two bugs from the GitHub issue list; only a false figure or claim in client output skips the queue, as a `.postN`, or as the last pull request of a release that ships within 7 days. Every known bug gets an issue with `bug` and one `severity:` label. [→](DECISIONS.md#how-releases-work)
 - 2026-12-24 · v0.12.3 · When a command's work moves into a function a page also calls, the function must refuse what the command's own questions ruled out (`init.create` with no date would have written configs with `null`), and a step that can fail after files are written stays a separate call, so the caller can still say what was made. [→](learnings/tooling.md#a-command-split-for-a-second-caller)
 - 2026-12-28 · v0.12.4 · Never print "install rapid-mmm[x]" by hand: a uv tool keeps only the extras its latest install names, so `[arima]` alone would have removed hb and PyMC-Marketing. Use `errors.install_command`, or name the extra and send the reader to `rapid-mmm doctor`. [→](learnings/tooling.md#an-install-that-names-one-extra-drops-the-others)
+- 2026-12-29 · v0.12.4 · Python's `http.server` asks to reuse its address, and on Windows that lets another program take the port of a running server. Set `allow_reuse_address = False` on a local server, and test it with a second socket that asks for reuse. [→](learnings/tooling.md#on-windows-another-program-can-take-a-servers-port)
 
 ## Data diagnosis
 

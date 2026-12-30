@@ -1694,3 +1694,15 @@ needs what `init`, `check` and `doctor` do, without their printing. So
 
 To see that a command didn't change, run old and new code on the same
 inputs, refusals included, and compare the output and every file written.
+
+## On Windows another program can take a server's port
+
+*2026-12-29 · v0.12.4.* Python's `http.server` sets `allow_reuse_address`,
+so that a server can start again on a port it has just left. On Windows the
+same option lets another program bind the port of a server that is still
+running, if it asks for reuse too. On Windows 10 a second socket took a
+standard server's port, and was refused once the option was off.
+
+The setup wizard's page sends a data file to its port. So `wizard.door.Server`
+turns the option off and asks for exclusive use, and
+`test_no_other_program_can_take_its_port` tries to take it.

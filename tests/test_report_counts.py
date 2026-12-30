@@ -168,7 +168,7 @@ def run_of(tmp_path, monkeypatch, engine_free):  # noqa: F811
         write(tmp_path / "report.json", {"client": "Shop", "models": entries, **run})
         return tmp_path / "report.json"
 
-    def past(*_):
+    def past(*_, **__):
         raise GoesOn
     monkeypatch.setattr(data.currencies, "of_run", past)
     return built

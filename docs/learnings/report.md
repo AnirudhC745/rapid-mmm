@@ -1021,9 +1021,14 @@ and French wrote "$"
 from an older version was enough to put a business in euros in dollars, although
 its other models said EUR.
 
-- **Ask every model.** `currencies.of_run` takes the run file's currency, else
-  the one any model names. A model left out for its health is asked too: it was
-  fitted on the same data. Two that differ stop, since nothing converts them.
+- **Ask every model.** `currencies.of_run` takes the currency any model names,
+  else the run file's. Two models that differ stop, since nothing converts them.
+- **A run file can't relabel an amount.** The first version let it win over
+  models that agreed, so amounts recorded in EUR were shown as CAD without a
+  word. It now stops and names both.
+- **Stop only for what is shown.** The first version also stopped for a model
+  left out for its health, on a page that holds none of its amounts. It is asked
+  last, and only for the currency's name: it was fitted on the same data.
 - **Print nothing rather than a guess.** With no currency the amounts have no
   symbol, "$1" becomes "unit spent", and a note says why.
 - **A word can hold a currency too.** English said "the next dollar" and "each

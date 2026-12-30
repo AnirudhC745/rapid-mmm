@@ -171,12 +171,15 @@ def _join(names) -> str:
     return i18n.join(list(names))
 
 
-def in_one_currency(ms: ModelSet, named: str = "") -> ModelSet:
+def in_one_currency(ms: ModelSet, named: str = "", run_file: str = "") -> ModelSet:
     """The page's models with their amounts in one currency, by the report's
-    rule (``currencies.of_run``): the run file's (``named``), else the one any
-    of them names, so a model or a no-media forecast that names none is read
-    in the others'. Stops when two models name different ones."""
-    currency = currencies.of_run(named, {m: r.currency for m, r in ms.models.items()}, "dashboard")
+    rule (``currencies.of_run``): the one any of them names, or the run file's
+    (``named``), so a model or a no-media forecast that names none is read in
+    the others'. Stops when two models that the page shows name different
+    ones, or when the run file names another one than they do."""
+    out = {m for m, r in ms.models.items() if model_status(r) == "FAIL"}
+    currency = currencies.of_run(named, {m: r.currency for m, r in ms.models.items() if m not in out}, "dashboard",
+                                 left_out={m: ms.models[m].currency for m in out}, run_file=run_file)
 
     def shown(r):
         return replace(r, currency=currency, geos={g: replace(x, currency=currency) for g, x in r.geos.items()})
@@ -546,7 +549,7 @@ def build_payload(ms: ModelSet, labels: dict | None = None, inputs: "Run | None"
     The sentences are in the active language (``i18n.use``); ``made`` keeps
     the numbers between calls, so a second language costs only its words."""
     made = made or Made()
-    ms = in_one_currency(ms, inputs.currency if inputs else "")
+    ms = in_one_currency(ms, inputs.currency, inputs.run_file) if inputs else in_one_currency(ms)
     ms, guessed = with_counts(ms, inputs.configs if inputs else {})
     # The run's own names are written again in the active language; a
     # caller's own labels stay.
@@ -1362,6 +1365,7 @@ class Run:
     # The models' fit configs by name, for an older export's outcome (``outcomes.run_configs``).
     configs: dict[str, dict] = field(default_factory=dict)
     currency: str = ""                  # the run file's, when it names one
+    run_file: str = ""                  # its name, for a message
 
     def channel_label(self, channel: str) -> str:
         given = self.channel_labels.get(channel)
@@ -1433,7 +1437,7 @@ def load_run(path: str | Path) -> Run:
                channel_labels=dict(run.get("channel_labels") or {}),
                region_labels=dict(run.get("region_labels") or {}),
                synthetic=synthetic_flag(run),
-               currency=run.get("currency") or "",
+               currency=run.get("currency") or "", run_file=path.name,
                notes=run_notes(run, {}))
 
 

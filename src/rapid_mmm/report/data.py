@@ -289,7 +289,7 @@ class Inputs:
     one_region_export: bool = False        # the exports name one region between them
     benchmarks: dict = field(default_factory=dict)       # no-media forecasts: name -> Benchmark
     media_adds: dict = field(default_factory=dict)       # healthy key -> [evidence.media_adds per benchmark]
-    currency: str = ""                     # the run file's, else the one its models name (currencies.of_run)
+    currency: str = ""                     # the one its models or its run file name (currencies.of_run)
 
     def period_dates(self) -> tuple[str, str] | None:
         if not self.period or "/" not in self.period:
@@ -475,7 +475,7 @@ def load(run_path: str | Path, overrides: dict | None = None) -> Inputs:
     models, left_out = {}, {}
     left_health, all_health = {}, {}   # health only: a left-out model's numbers are never kept
     left_channels = {}                 # its channels' names, since the business spent on them
-    every = {}                         # every model as read, a left-out one too: what its amounts are in
+    every = {}                         # every model as read, a left-out one too: its outcome and its currency
     period, one_region = None, set()
     entries = run["models"]
     benchmarks, adds = run_benchmarks(run, root), {}
@@ -510,7 +510,8 @@ def load(run_path: str | Path, overrides: dict | None = None) -> Inputs:
     models = dict(sorted(models.items(), key=lambda kv: ENGINE_ORDER.index(kv[1].engine)
                          if kv[1].engine in ENGINE_ORDER else 99))
     stop_on_a_count(run_path, every, outcomes.run_configs(run, root, rj))
-    currency = currencies.of_run(run.get("currency"), {key: r.currency for key, r in every.items()})
+    currency = currencies.of_run(run.get("currency"), {key: m.results.currency for key, m in models.items()},
+                                 left_out={key: every[key].currency for key in left_out}, run_file=run_path.name)
 
     def opt(name, reader):
         p = run.get(name)

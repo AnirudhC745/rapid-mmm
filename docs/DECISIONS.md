@@ -1771,8 +1771,10 @@ Always-on channels with 6 weeks of spend lost, share where a lost stretch is nam
 
 ### A report never guesses a currency (2026-12-29)
 - **Found:** the report took its currency from the run file, else from its first healthy model, and read none as dollars. A business in euros could get a client report in dollars, and so could one whose other models named the euro ([issue 144](https://github.com/dataloton/rapid-mmm/issues/144)).
-- **Decision:** a run has one currency: the run file's, else the one any of its models names. An export from before 0.12.4 often names none, so one with no currency beside another in EUR is read in EUR.
-- **Two that differ stop the report and the dashboard,** and the message says which model is in which. Both set the amounts side by side, and neither converts them. A currency in the run file doesn't lift the stop, and a model left out for its health counts too.
+- **Decision:** a run has one currency: the one any of its models names, else the run file's. An export from before 0.12.4 often names none, so one with no currency beside another in EUR is read in EUR.
+- **Two that differ stop the report and the dashboard,** and the message says which model is in which. Both set the amounts side by side, and neither converts them.
+- **A run file in another currency than its models stops them too** (added 2026-12-30). It would relabel amounts recorded in euros as Canadian dollars without a word. The message names both and says how to correct either one. A run file still settles the currency when no model shown names one.
+- **A model left out for its health stops nothing** (changed 2026-12-30), since none of its amounts is shown. It was fitted on the same data, so it names the currency when neither the other models nor the run file do. Two such models that differ settle nothing, and the amounts have no symbol.
 - **With none, amounts have no symbol,** and the executive summary says why. This replaces the rule of 2026-12-24, which kept dollars.
 - **"The next dollar" is for dollars.** English said it for every currency, in 18 texts ([issue 98](https://github.com/dataloton/rapid-mmm/issues/98)). Euros and others get "the next €1", and no currency "the next unit spent". French never used the word.
 - **Text that isn't a code counts as a currency of its own.** Alone, "$" is shown as it was given. Beside CAD it stops, because "$" can be five currencies.

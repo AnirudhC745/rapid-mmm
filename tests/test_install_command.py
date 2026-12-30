@@ -291,4 +291,4 @@ def test_powershell_can_run_the_command_as_printed(prefix, monkeypatch):
     command = errors.install_command("report") + " --help"
     done = subprocess.run(["powershell", "-NoProfile", "-Command", command],
                           capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0 and "pip install" in done.stdout, done.stderr
+    assert done.returncode == 0 and "pip install" in " ".join(done.stdout.split()), done.stderr

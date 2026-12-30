@@ -1778,3 +1778,10 @@ orders fitted as revenue shared one with a model of revenue. The answer then wen
 by whichever came first, or stopped on a figure the other didn't have. That model
 is now compared as "orders fitted as revenue" (`outcomes.label_of`). A label that
 things are compared by has to say everything they are compared on.
+
+## Pip help can wrap between words
+
+With a long Python path, pip can wrap its usage line between `pip` and
+`install` ([#97](https://github.com/dataloton/rapid-mmm/issues/97)).
+Keep the PowerShell exit-code check and compare the words in stdout
+after joining whitespace. This still rejects help for `pip uninstall`.

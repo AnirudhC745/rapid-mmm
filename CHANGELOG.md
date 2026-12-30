@@ -16,6 +16,8 @@ have the details. All data in the repo is synthetic.
 
 ### Fixed
 
+- The Windows install-command test now accepts wrapped pip help output
+  ([issue 97](https://github.com/dataloton/rapid-mmm/issues/97)).
 - **The report scenario tests now skip as a whole file without python-pptx**
   ([issue 124](https://github.com/dataloton/rapid-mmm/issues/124)).
   `tests/test_report_scenarios.py` needs the whole `report` extra, so without
@@ -261,6 +263,10 @@ have the details. All data in the repo is synthetic.
     set the amounts side by side, and neither converts them. The message says
     which currency each model recorded. To correct one, change `currency` in its
     fit config and export it again with `--config`. It needs no new fit.
+  - A run file that names another currency than its models stops them too. Until
+    now it changed the symbol beside the models' amounts without a word.
+  - A model left out for its health stops nothing, since none of its amounts is
+    shown.
   - "$" beside a code such as CAD stops too, because "$" can be several
     currencies.
   - When nothing names a currency, amounts have no symbol: "2.40 for every unit

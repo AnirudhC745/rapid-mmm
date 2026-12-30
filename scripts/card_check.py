@@ -78,6 +78,7 @@ def worse(dollars, other):
 if "--prove" in sys.argv:
     dollars, before = deck("business_f", "fr", "CAD"), deck("business_f", "fr", "")
     i18n.catalogue("fr")["messages"]["kpi.breakeven_is"]["text"] = "le seuil de rentabilité est de {be} pour {one}"
+    i18n._nodes.cache_clear()                          # the texts are read once and kept
     found = worse(dollars, deck("business_f", "fr", ""))
     print("before:", worse(dollars, before) or "clean"); print("with the old line back:", *found, sep="\n")
     sys.exit(0 if any("seuil de rentabilité" in f for f in found) and not worse(dollars, before) else 1)
